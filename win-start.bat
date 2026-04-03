@@ -3,7 +3,7 @@ chcp 65001 >nul 2>&1
 setlocal EnableDelayedExpansion
 
 :: ============================================================
-::  PaperBanana 论文图表助手 - Windows 一键启动脚本
+::  cheap-paper-banana 科研绘图工具台 - Windows 一键启动脚本
 ::  双击此文件即可启动，首次运行自动安装所有依赖
 :: ============================================================
 
@@ -11,8 +11,9 @@ setlocal EnableDelayedExpansion
 set "PYTHON_MIN_VER=3.10"
 set "VENV_DIR=.venv"
 set "RUNTIME_DIR=runtime"
-set "PORT=8501"
-set "APP_NAME=PaperBanana 论文图表助手"
+set "FASTAPI_PORT=8000"
+set "STREAMLIT_PORT=8501"
+set "APP_NAME=cheap-paper-banana 科研绘图工具台"
 
 :: --- 进入项目目录 ---
 cd /d "%~dp0"
@@ -145,30 +146,46 @@ if not exist "data\PaperBananaBench\plot\ref.json" (
 :: ============================================================
 :: Step 5: 清理残留端口 & 启动应用
 :: ============================================================
-echo   [..] 检查端口 %PORT% ...
-for /f "tokens=5" %%A in ('netstat -ano 2^>nul ^| findstr ":%PORT% " ^| findstr "LISTENING"') do (
-    echo   [!!] 端口 %PORT% 被占用 ^(PID: %%A^)，正在清理 ...
-    taskkill /F /PID %%A >nul 2>&1
-    timeout /t 1 /nobreak >nul
-    echo   [OK] 端口已释放
+echo   [..] 检查并清理端口 %FASTAPI_PORT% / %STREAMLIT_PORT% ...
+for %%P in (%FASTAPI_PORT% %STREAMLIT_PORT%) do (
+    for /f "tokens=5" %%A in ('netstat -ano 2^>nul ^| findstr ":%%P " ^| findstr "LISTENING"') do (
+        echo   [!!] 端口 %%P 被占用 ^(PID: %%A^)，正在清理 ...
+        taskkill /F /PID %%A >nul 2>&1
+        timeout /t 1 /nobreak >nul
+    )
 )
 
 echo.
 echo ==========================================
 echo   启动 %APP_NAME%
-echo   浏览器将自动打开 http://localhost:%PORT%
+echo   首页地址：http://localhost:%FASTAPI_PORT%
+echo   绘图界面：http://localhost:%FASTAPI_PORT%/app
 echo   关闭此窗口可停止服务
 echo ==========================================
 echo.
 
-:: 延迟打开浏览器
-start "" cmd /c "timeout /t 3 /nobreak >nul & start http://localhost:%PORT%"
+:: 启动 Streamlit（仅监听本地，不对外暴露）
+echo   [..] 启动 Streamlit 绘图引擎 ^(:%STREAMLIT_PORT%^) ...
+start "cheap-paper-banana-Streamlit" /min "%VENV_DIR%\Scripts\streamlit.exe" run demo.py ^
+    --server.port %STREAMLIT_PORT% ^
+    --server.address 127.0.0.1 ^
+    --server.headless true ^
+    --server.baseUrlPath /stream
 
-:: 启动 Streamlit
-"%VENV_DIR%\Scripts\streamlit.exe" run demo.py ^
-    --server.port %PORT% ^
-    --server.address 0.0.0.0 ^
-    --server.headless true
+:: 等待 Streamlit 就绪
+timeout /t 3 /nobreak >nul
+
+:: 启动 FastAPI 主服务（前台运行，关闭此窗口即停止所有服务）
+echo   [..] 启动 FastAPI 主服务 ^(:%FASTAPI_PORT%^) ...
+echo   [OK] 服务已启动，浏览器将自动打开首页
+
+:: 延迟打开浏览器
+start "" cmd /c "timeout /t 2 /nobreak >nul & start http://localhost:%FASTAPI_PORT%"
+
+"%VENV_DIR%\Scripts\uvicorn.exe" server:app ^
+    --host 0.0.0.0 ^
+    --port %FASTAPI_PORT% ^
+    --reload
 
 pause
 exit /b 0

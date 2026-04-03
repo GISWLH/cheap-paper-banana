@@ -87,6 +87,18 @@ class PolishAgent(BaseAgent):
                     max_attempts=3,
                     retry_delay=10,
                 )
+            elif self.exp_config.provider == "laozhang":
+                response_list = await generation_utils.call_laozhang_text_with_retry_async(
+                    model_name=self.text_model_name,
+                    contents=content_list,
+                    config={
+                        "system_prompt": self.suggestion_system_prompt,
+                        "temperature": 1,
+                        "max_output_tokens": 50000,
+                    },
+                    max_attempts=3,
+                    retry_delay=10,
+                )
             else:
                 from google.genai import types
                 response_list = await generation_utils.call_gemini_with_retry_async(
@@ -176,8 +188,29 @@ class PolishAgent(BaseAgent):
                     max_attempts=5,
                     retry_delay=30,
                 )
+            elif self.exp_config.provider == "laozhang":
+                from google.genai import types
+                ai = data.get("additional_info", {})
+                response_list = await generation_utils.call_laozhang_image_with_retry_async(
+                    model_name=self.image_model_name,
+                    contents=content_list,
+                    config=types.GenerateContentConfig(
+                        system_instruction=self.system_prompt,
+                        temperature=self.exp_config.temperature,
+                        candidate_count=1,
+                        max_output_tokens=50000,
+                        response_modalities=["IMAGE"],
+                        image_config=types.ImageConfig(
+                            aspect_ratio=ai.get("rounded_ratio", "16:9"),
+                            image_size=ai.get("image_size", "1k").lower(),
+                        ),
+                    ),
+                    max_attempts=5,
+                    retry_delay=30,
+                )
             else:
                 from google.genai import types
+                ai = data.get("additional_info", {})
                 response_list = await generation_utils.call_gemini_with_retry_async(
                     model_name=self.image_model_name,
                     contents=content_list,
@@ -188,8 +221,8 @@ class PolishAgent(BaseAgent):
                         max_output_tokens=50000,
                         response_modalities=["IMAGE"],
                         image_config=types.ImageConfig(
-                            aspect_ratio=data.get("additional_info", {}).get("rounded_ratio", "16:9"),
-                            image_size="1k",
+                            aspect_ratio=ai.get("rounded_ratio", "16:9"),
+                            image_size=ai.get("image_size", "1k").lower(),
                         ),
                     ),
                     max_attempts=5,

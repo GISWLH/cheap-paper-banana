@@ -28,7 +28,7 @@ import sys
 # Ensure local imports work
 sys.path.append(os.getcwd())
 
-st.set_page_config(layout="wide", page_title="PaperVizAgent Pipeline Evolution", page_icon="🍌")
+st.set_page_config(layout="wide", page_title="cheap-paper-banana Pipeline Evolution", page_icon="🍌")
 
 
 
@@ -277,7 +277,7 @@ def main():
             st.warning("Data is empty or format is incorrect.")
         return
     
-    st.title("🍌 PaperVizAgent Pipeline Evolution Viewer")
+    st.title("🍌 cheap-paper-banana Pipeline Evolution Viewer")
     st.markdown(f"Visualizing the progression through **Planner → Stylist → Critic** stages")
     
     st.divider()

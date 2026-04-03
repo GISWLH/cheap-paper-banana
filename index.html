@@ -1,428 +1,1249 @@
 <!DOCTYPE html>
-<html>
-
+<html lang="zh-CN">
 <head>
-    <meta charset="utf-8">
-    <meta name="description" content="PaperBanana: Automating Academic Illustration for AI Scientists">
-    <meta name="keywords"
-        content="PaperBanana, Academic Illustration, Diagram Generation, Statistical Plots, Multi-Agent Framework, Gemini">
-    <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>PaperBanana: Automating Academic Illustration for AI Scientists</title>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="cheap-paper-banana · 低消耗论文配图工作台 · 更少无效 token，更低 API 开销">
+  <title>cheap-paper-banana · 低消耗论文配图工作台</title>
 
-    <link href="https://fonts.googleapis.com/css?family=Google+Sans|Noto+Sans|Castoro" rel="stylesheet">
+  <!-- Fonts -->
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,300;0,400;0,600;1,300;1,400&family=DM+Mono:wght@300;400;500&family=Noto+Serif+SC:wght@300;400;500;600&display=swap" rel="stylesheet">
 
-    <link rel="stylesheet" href="./static/css/bulma.min.css">
-    <link rel="stylesheet" href="./static/css/bulma-carousel.min.css">
-    <link rel="stylesheet" href="./static/css/bulma-slider.min.css">
-    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
-    <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/jpswalsh/academicons@1/css/academicons.min.css">
-    <link rel="stylesheet" href="./static/css/index.css">
+  <style>
+    /* ─── Reset & Base ─────────────────────────────────────────────────────── */
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
 
-    <link rel="icon" href="./static/images/logo.ico">
+    :root {
+      --bg:       #06060a;
+      --surface:  #0d0d14;
+      --panel:    #111118;
+      --border:   #1e1e2c;
+      --border2:  #2a2a3e;
+      --gold:     #e8c96a;
+      --gold-dim: #a48d3e;
+      --green:    #5be892;
+      --blue:     #6ab4e8;
+      --purple:   #a06ae8;
+      --text:     #ddd8cc;
+      --text-dim: #7a7568;
+      --text-mid: #a09890;
+      --ff-head:  'Cormorant Garamond', 'Noto Serif SC', serif;
+      --ff-mono:  'DM Mono', 'Courier New', monospace;
+      --ff-body:  'Noto Serif SC', serif;
+    }
 
-    <script src="https://ajax.googleapis.com/ajax/libs/jquery/3.5.1/jquery.min.js"></script>
-    <script src="./static/js/bulma-carousel.min.js"></script>
-    <script src="./static/js/bulma-slider.min.js"></script>
+    html { scroll-behavior: smooth; }
+
+    body {
+      background: var(--bg);
+      color: var(--text);
+      font-family: var(--ff-body);
+      font-size: 18px;
+      line-height: 1.7;
+      overflow-x: hidden;
+    }
+
+    /* ─── Grain Overlay ────────────────────────────────────────────────────── */
+    body::before {
+      content: '';
+      position: fixed;
+      inset: 0;
+      background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 256 256' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='noise'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='4' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23noise)' opacity='0.04'/%3E%3C/svg%3E");
+      pointer-events: none;
+      z-index: 999;
+      opacity: 0.6;
+    }
+
+    /* ─── Nav ──────────────────────────────────────────────────────────────── */
+    nav {
+      position: fixed;
+      top: 0; left: 0; right: 0;
+      z-index: 100;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 1.2rem 3rem;
+      border-bottom: 1px solid transparent;
+      transition: border-color 0.4s, background 0.4s, backdrop-filter 0.4s;
+    }
+    nav.scrolled {
+      background: rgba(6, 6, 10, 0.88);
+      backdrop-filter: blur(16px);
+      border-color: var(--border);
+    }
+
+    .nav-logo {
+      display: flex;
+      align-items: center;
+      gap: 0.6rem;
+      text-decoration: none;
+      font-family: var(--ff-mono);
+      font-size: 1rem;
+      letter-spacing: 0.12em;
+      color: var(--text-dim);
+      text-transform: uppercase;
+    }
+    .nav-logo .banana { font-size: 1.3rem; }
+    .nav-logo .banana {
+      display: inline-block;
+      animation: sway 3.2s ease-in-out infinite;
+      transform-origin: bottom center;
+    }
+    .nav-logo strong { color: var(--gold); font-weight: 400; }
+
+    .nav-links {
+      display: flex;
+      align-items: center;
+      gap: 2.5rem;
+      list-style: none;
+    }
+    .nav-links a {
+      font-family: var(--ff-mono);
+      font-size: 0.95rem;
+      letter-spacing: 0.1em;
+      text-transform: uppercase;
+      color: var(--text-dim);
+      text-decoration: none;
+      transition: color 0.2s;
+    }
+    .nav-links a:hover { color: var(--text); }
+
+    .btn-enter {
+      font-family: var(--ff-mono);
+      font-size: 0.95rem;
+      letter-spacing: 0.12em;
+      text-transform: uppercase;
+      color: var(--bg) !important;
+      background: var(--gold);
+      border: none;
+      padding: 0.55rem 1.4rem;
+      cursor: pointer;
+      transition: background 0.2s, transform 0.2s;
+      text-decoration: none;
+      display: inline-block;
+    }
+    .btn-enter:hover {
+      background: #f5db8a;
+      transform: translateY(-1px);
+    }
+
+    /* ─── Hero ─────────────────────────────────────────────────────────────── */
+    .hero {
+      min-height: 100vh;
+      display: grid;
+      place-items: center;
+      padding: 8rem 3rem 4rem;
+      position: relative;
+      overflow: hidden;
+    }
+
+    /* Radial glow */
+    .hero::after {
+      content: '';
+      position: absolute;
+      top: 20%; left: 50%;
+      transform: translate(-50%, -50%);
+      width: 700px; height: 500px;
+      background: radial-gradient(ellipse, rgba(232,201,106,0.07) 0%, transparent 65%);
+      pointer-events: none;
+    }
+
+    /* Grid lines */
+    .hero-grid {
+      position: absolute;
+      inset: 0;
+      background-image:
+        linear-gradient(var(--border) 1px, transparent 1px),
+        linear-gradient(90deg, var(--border) 1px, transparent 1px);
+      background-size: 60px 60px;
+      opacity: 0.35;
+      mask-image: radial-gradient(ellipse 80% 60% at 50% 40%, black 20%, transparent 80%);
+    }
+
+    .hero-content {
+      position: relative;
+      z-index: 1;
+      text-align: center;
+      max-width: 900px;
+    }
+
+    .hero-eyebrow {
+      font-family: var(--ff-mono);
+      font-size: 0.95rem;
+      letter-spacing: 0.25em;
+      text-transform: uppercase;
+      color: var(--gold-dim);
+      margin-bottom: 2rem;
+      opacity: 0;
+      animation: fadeUp 0.8s 0.3s forwards;
+    }
+    .hero-eyebrow span {
+      display: inline-block;
+      width: 32px;
+      height: 1px;
+      background: var(--gold-dim);
+      vertical-align: middle;
+      margin: 0 0.8rem;
+      position: relative;
+      top: -1px;
+    }
+
+    .hero-title {
+      font-family: var(--ff-head);
+      font-size: clamp(3.5rem, 8vw, 7rem);
+      font-weight: 300;
+      line-height: 1.05;
+      letter-spacing: -0.02em;
+      color: #f0ece4;
+      margin-bottom: 0.3rem;
+      opacity: 0;
+      animation: fadeUp 0.9s 0.5s forwards;
+    }
+    .hero-title em {
+      font-style: italic;
+      color: var(--gold);
+    }
+    .hero-title .banana-emoji {
+      display: inline-block;
+      animation: sway 3s ease-in-out infinite;
+      transform-origin: bottom center;
+    }
+
+    @keyframes sway {
+      0%, 100% { transform: rotate(-6deg); }
+      50% { transform: rotate(6deg); }
+    }
+
+    .hero-sub {
+      font-family: var(--ff-head);
+      font-size: clamp(1.1rem, 2.5vw, 1.6rem);
+      font-weight: 300;
+      font-style: italic;
+      color: var(--text-mid);
+      margin: 1.5rem 0 3rem;
+      opacity: 0;
+      animation: fadeUp 0.9s 0.7s forwards;
+    }
+
+    .hero-actions {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 1.2rem;
+      flex-wrap: wrap;
+      opacity: 0;
+      animation: fadeUp 0.9s 0.9s forwards;
+    }
+
+    .btn-primary {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.6rem;
+      font-family: var(--ff-mono);
+      font-size: 1rem;
+      letter-spacing: 0.12em;
+      text-transform: uppercase;
+      color: var(--bg);
+      background: var(--gold);
+      padding: 0.9rem 2.4rem;
+      border: none;
+      cursor: pointer;
+      text-decoration: none;
+      transition: background 0.2s, transform 0.2s, box-shadow 0.2s;
+      box-shadow: 0 0 0 0 rgba(232,201,106,0);
+    }
+    .btn-primary:hover {
+      background: #f5db8a;
+      transform: translateY(-2px);
+      box-shadow: 0 8px 32px rgba(232,201,106,0.25);
+    }
+    .btn-primary svg { width: 14px; height: 14px; }
+
+    .btn-secondary {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.6rem;
+      font-family: var(--ff-mono);
+      font-size: 1rem;
+      letter-spacing: 0.1em;
+      text-transform: uppercase;
+      color: var(--text-dim);
+      background: transparent;
+      padding: 0.9rem 2rem;
+      border: 1px solid var(--border2);
+      cursor: pointer;
+      text-decoration: none;
+      transition: color 0.2s, border-color 0.2s;
+    }
+    .btn-secondary:hover { color: var(--text); border-color: var(--text-dim); }
+
+    /* Stats row */
+    .hero-stats {
+      display: flex;
+      justify-content: center;
+      gap: 3rem;
+      margin-top: 4rem;
+      padding-top: 3rem;
+      border-top: 1px solid var(--border);
+      opacity: 0;
+      animation: fadeUp 0.9s 1.1s forwards;
+      flex-wrap: wrap;
+    }
+    .stat { text-align: center; }
+    .stat-num {
+      font-family: var(--ff-mono);
+      font-size: 2rem;
+      color: var(--gold);
+      display: block;
+      line-height: 1;
+    }
+    .stat-label {
+      font-family: var(--ff-mono);
+      font-size: 0.9rem;
+      letter-spacing: 0.15em;
+      text-transform: uppercase;
+      color: var(--text-dim);
+      margin-top: 0.4rem;
+      display: block;
+    }
+
+    /* ─── Section Common ───────────────────────────────────────────────────── */
+    section { padding: 6rem 3rem; }
+
+    .section-label {
+      font-family: var(--ff-mono);
+      font-size: 0.9rem;
+      letter-spacing: 0.25em;
+      text-transform: uppercase;
+      color: var(--gold-dim);
+      margin-bottom: 1.2rem;
+      display: flex;
+      align-items: center;
+      gap: 0.8rem;
+    }
+    .section-label::after {
+      content: '';
+      flex: 1;
+      max-width: 60px;
+      height: 1px;
+      background: var(--gold-dim);
+    }
+
+    .section-title {
+      font-family: var(--ff-head);
+      font-size: clamp(2rem, 4vw, 3.2rem);
+      font-weight: 300;
+      line-height: 1.15;
+      color: #f0ece4;
+      margin-bottom: 1.5rem;
+    }
+
+    .container { max-width: 1100px; margin: 0 auto; }
+
+    /* ─── Pipeline Section ─────────────────────────────────────────────────── */
+    .pipeline-section { background: var(--surface); border-top: 1px solid var(--border); border-bottom: 1px solid var(--border); }
+
+    .pipeline-header { margin-bottom: 4rem; }
+
+    .pipeline-flow {
+      display: grid;
+      grid-template-columns: repeat(5, 1fr);
+      gap: 0;
+      position: relative;
+    }
+
+    /* connector line */
+    .pipeline-flow::before {
+      content: '';
+      position: absolute;
+      top: 2.8rem;
+      left: 10%;
+      right: 10%;
+      height: 1px;
+      background: linear-gradient(90deg, transparent, var(--border2) 20%, var(--border2) 80%, transparent);
+    }
+
+    .agent-card {
+      position: relative;
+      padding: 2rem 1rem 1.8rem;
+      text-align: center;
+      transition: transform 0.3s;
+    }
+    .agent-card:hover { transform: translateY(-4px); }
+
+    .agent-icon {
+      width: 56px; height: 56px;
+      border: 1px solid var(--border2);
+      border-radius: 50%;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 1.4rem;
+      background: var(--panel);
+      position: relative;
+      z-index: 1;
+      margin-bottom: 1.2rem;
+      transition: border-color 0.3s, box-shadow 0.3s;
+    }
+    .agent-card:hover .agent-icon {
+      border-color: var(--gold-dim);
+      box-shadow: 0 0 20px rgba(232,201,106,0.12);
+    }
+
+    /* color accents per agent */
+    .agent-card:nth-child(1) .agent-icon { background: #0d1a12; border-color: #1e3023; }
+    .agent-card:nth-child(2) .agent-icon { background: #0d1218; border-color: #1e2c3c; }
+    .agent-card:nth-child(3) .agent-icon { background: #180d18; border-color: #3c1e3c; }
+    .agent-card:nth-child(4) .agent-icon { background: #181208; border-color: #3c2c10; }
+    .agent-card:nth-child(5) .agent-icon { background: #180808; border-color: #3c1c1c; }
+
+    .agent-num {
+      font-family: var(--ff-mono);
+      font-size: 0.85rem;
+      letter-spacing: 0.15em;
+      color: var(--text-dim);
+      margin-bottom: 0.4rem;
+      display: block;
+    }
+    .agent-name {
+      font-family: var(--ff-head);
+      font-size: 1.3rem;
+      font-weight: 400;
+      color: #e8e0d0;
+      margin-bottom: 0.6rem;
+    }
+    .agent-desc {
+      font-family: var(--ff-mono);
+      font-size: 0.9rem;
+      color: var(--text-dim);
+      line-height: 1.6;
+    }
+
+    /* ─── Features Grid ────────────────────────────────────────────────────── */
+    .features-grid {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 1px;
+      background: var(--border);
+      margin-top: 3rem;
+    }
+
+    .feature-item {
+      background: var(--bg);
+      padding: 2.5rem 2rem;
+      transition: background 0.25s;
+    }
+    .feature-item:hover { background: var(--surface); }
+
+    .feature-icon {
+      font-size: 1.5rem;
+      margin-bottom: 1.2rem;
+      display: block;
+    }
+    .feature-title {
+      font-family: var(--ff-head);
+      font-size: 1.2rem;
+      color: #e8e0d0;
+      margin-bottom: 0.7rem;
+      font-weight: 400;
+    }
+    .feature-body {
+      font-family: var(--ff-mono);
+      font-size: 0.95rem;
+      color: var(--text-dim);
+      line-height: 1.8;
+    }
+    .feature-tag {
+      display: inline-block;
+      margin-top: 1rem;
+      font-family: var(--ff-mono);
+      font-size: 0.85rem;
+      letter-spacing: 0.12em;
+      text-transform: uppercase;
+      color: var(--gold-dim);
+      border: 1px solid var(--gold-dim);
+      padding: 0.2rem 0.6rem;
+    }
+
+    /* ─── Quote / Highlight Band ───────────────────────────────────────────── */
+    .quote-band {
+      background: var(--surface);
+      border-top: 1px solid var(--border);
+      border-bottom: 1px solid var(--border);
+      padding: 5rem 3rem;
+      text-align: center;
+    }
+    .quote-text {
+      font-family: var(--ff-head);
+      font-size: clamp(1.4rem, 3vw, 2.4rem);
+      font-style: italic;
+      font-weight: 300;
+      color: #e8e0d0;
+      max-width: 780px;
+      margin: 0 auto 1.5rem;
+      line-height: 1.5;
+    }
+    .quote-text em { color: var(--gold); font-style: normal; }
+    .quote-source {
+      font-family: var(--ff-mono);
+      font-size: 0.95rem;
+      letter-spacing: 0.15em;
+      text-transform: uppercase;
+      color: var(--text-dim);
+    }
+
+    /* ─── Paper Section ────────────────────────────────────────────────────── */
+    .paper-section { padding: 6rem 3rem; }
+
+    .paper-card {
+      border: 1px solid var(--border2);
+      padding: 3rem;
+      display: grid;
+      grid-template-columns: 1fr auto;
+      gap: 3rem;
+      align-items: center;
+      background: var(--surface);
+      transition: border-color 0.3s;
+    }
+    .paper-card:hover { border-color: var(--gold-dim); }
+
+    .paper-title {
+      font-family: var(--ff-head);
+      font-size: 1.6rem;
+      font-weight: 400;
+      color: #f0ece4;
+      margin-bottom: 0.8rem;
+      line-height: 1.3;
+    }
+    .paper-authors {
+      font-family: var(--ff-mono);
+      font-size: 0.92rem;
+      color: var(--text-dim);
+      margin-bottom: 1.2rem;
+      line-height: 1.8;
+    }
+    .paper-venue {
+      display: inline-block;
+      font-family: var(--ff-mono);
+      font-size: 0.9rem;
+      letter-spacing: 0.12em;
+      text-transform: uppercase;
+      color: var(--gold);
+      border: 1px solid var(--gold-dim);
+      padding: 0.25rem 0.7rem;
+    }
+
+    .paper-links {
+      display: flex;
+      flex-direction: column;
+      gap: 0.8rem;
+      min-width: 140px;
+    }
+    .paper-link {
+      display: flex;
+      align-items: center;
+      gap: 0.5rem;
+      font-family: var(--ff-mono);
+      font-size: 0.92rem;
+      letter-spacing: 0.08em;
+      color: var(--text-dim);
+      text-decoration: none;
+      padding: 0.6rem 1rem;
+      border: 1px solid var(--border2);
+      transition: color 0.2s, border-color 0.2s;
+    }
+    .paper-link:hover { color: var(--text); border-color: var(--text-dim); }
+    .paper-link svg { width: 13px; height: 13px; flex-shrink: 0; }
+
+    /* ─── CTA / Login Section ──────────────────────────────────────────────── */
+    .cta-section {
+      padding: 8rem 3rem;
+      text-align: center;
+      position: relative;
+      overflow: hidden;
+    }
+    .cta-section::before {
+      content: '';
+      position: absolute;
+      bottom: -60%;
+      left: 50%;
+      transform: translateX(-50%);
+      width: 600px; height: 600px;
+      background: radial-gradient(circle, rgba(232,201,106,0.05), transparent 65%);
+      pointer-events: none;
+    }
+
+    .cta-title {
+      font-family: var(--ff-head);
+      font-size: clamp(2.5rem, 5vw, 4rem);
+      font-weight: 300;
+      color: #f0ece4;
+      margin-bottom: 1rem;
+    }
+    .cta-sub {
+      font-family: var(--ff-mono);
+      font-size: 1rem;
+      color: var(--text-dim);
+      letter-spacing: 0.1em;
+      margin-bottom: 3rem;
+    }
+
+    /* ─── Login Modal ──────────────────────────────────────────────────────── */
+    .modal-backdrop {
+      position: fixed;
+      inset: 0;
+      background: rgba(6,6,10,0.88);
+      backdrop-filter: blur(12px);
+      z-index: 500;
+      display: none;
+      align-items: center;
+      justify-content: center;
+      opacity: 0;
+      transition: opacity 0.35s;
+    }
+    .modal-backdrop.active {
+      display: flex;
+      animation: modalFadeIn 0.35s forwards;
+    }
+    @keyframes modalFadeIn {
+      from { opacity: 0; }
+      to   { opacity: 1; }
+    }
+
+    .modal-box {
+      width: 420px;
+      background: var(--panel);
+      border: 1px solid var(--border2);
+      padding: 3rem;
+      position: relative;
+      transform: translateY(24px);
+      animation: modalSlideUp 0.35s 0.05s forwards;
+    }
+    @keyframes modalSlideUp {
+      to { transform: translateY(0); }
+    }
+
+    /* top accent bar */
+    .modal-box::before {
+      content: '';
+      position: absolute;
+      top: 0; left: 0; right: 0;
+      height: 2px;
+      background: linear-gradient(90deg, transparent, var(--gold), transparent);
+    }
+
+    .modal-close {
+      position: absolute;
+      top: 1.2rem; right: 1.2rem;
+      background: none;
+      border: none;
+      color: var(--text-dim);
+      font-size: 1.2rem;
+      cursor: pointer;
+      line-height: 1;
+      padding: 0.2rem;
+      transition: color 0.2s;
+    }
+    .modal-close:hover { color: var(--text); }
+
+    .modal-eyebrow {
+      font-family: var(--ff-mono);
+      font-size: 0.9rem;
+      letter-spacing: 0.2em;
+      text-transform: uppercase;
+      color: var(--gold-dim);
+      margin-bottom: 1.5rem;
+    }
+
+    .modal-title {
+      font-family: var(--ff-head);
+      font-size: 1.8rem;
+      font-weight: 300;
+      color: #f0ece4;
+      margin-bottom: 2rem;
+      line-height: 1.2;
+    }
+
+    .form-group { margin-bottom: 1.4rem; }
+    .form-group label {
+      display: block;
+      font-family: var(--ff-mono);
+      font-size: 0.9rem;
+      letter-spacing: 0.12em;
+      text-transform: uppercase;
+      color: var(--text-dim);
+      margin-bottom: 0.5rem;
+    }
+    .form-group input {
+      width: 100%;
+      background: var(--bg);
+      border: 1px solid var(--border2);
+      color: var(--text);
+      font-family: var(--ff-mono);
+      font-size: 1rem;
+      padding: 0.75rem 1rem;
+      outline: none;
+      transition: border-color 0.2s, box-shadow 0.2s;
+    }
+    .form-group input:focus {
+      border-color: var(--gold-dim);
+      box-shadow: 0 0 0 3px rgba(232,201,106,0.07);
+    }
+    .form-group input::placeholder { color: var(--text-dim); }
+
+    .form-row {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 1.5rem;
+    }
+    .form-check {
+      display: flex;
+      align-items: center;
+      gap: 0.5rem;
+      font-family: var(--ff-mono);
+      font-size: 0.9rem;
+      color: var(--text-dim);
+      cursor: pointer;
+    }
+    .form-check input[type="checkbox"] { accent-color: var(--gold); }
+    .form-forgot {
+      font-family: var(--ff-mono);
+      font-size: 0.9rem;
+      color: var(--text-dim);
+      text-decoration: none;
+      transition: color 0.2s;
+    }
+    .form-forgot:hover { color: var(--gold); }
+
+    .btn-login {
+      width: 100%;
+      background: var(--gold);
+      color: var(--bg);
+      font-family: var(--ff-mono);
+      font-size: 1rem;
+      letter-spacing: 0.15em;
+      text-transform: uppercase;
+      border: none;
+      padding: 0.9rem;
+      cursor: pointer;
+      transition: background 0.2s, box-shadow 0.2s;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 0.5rem;
+    }
+    .btn-login:hover {
+      background: #f5db8a;
+      box-shadow: 0 8px 24px rgba(232,201,106,0.2);
+    }
+
+    .modal-divider {
+      display: flex;
+      align-items: center;
+      gap: 1rem;
+      margin: 1.5rem 0;
+    }
+    .modal-divider::before, .modal-divider::after {
+      content: '';
+      flex: 1;
+      height: 1px;
+      background: var(--border2);
+    }
+    .modal-divider span {
+      font-family: var(--ff-mono);
+      font-size: 0.85rem;
+      color: var(--text-dim);
+      letter-spacing: 0.1em;
+    }
+
+    .btn-demo {
+      width: 100%;
+      background: transparent;
+      color: var(--text-dim);
+      font-family: var(--ff-mono);
+      font-size: 0.95rem;
+      letter-spacing: 0.1em;
+      text-transform: uppercase;
+      border: 1px solid var(--border2);
+      padding: 0.85rem;
+      cursor: pointer;
+      transition: color 0.2s, border-color 0.2s;
+      text-decoration: none;
+      display: block;
+      text-align: center;
+    }
+    .btn-demo:hover { color: var(--text); border-color: var(--text-dim); }
+
+    /* ─── Footer ───────────────────────────────────────────────────────────── */
+    footer {
+      border-top: 1px solid var(--border);
+      padding: 2.5rem 3rem;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 1rem;
+    }
+    .footer-left {
+      font-family: var(--ff-mono);
+      font-size: 0.92rem;
+      color: var(--text-dim);
+    }
+    .footer-right {
+      display: flex;
+      gap: 2rem;
+    }
+    .footer-right a {
+      font-family: var(--ff-mono);
+      font-size: 0.92rem;
+      color: var(--text-dim);
+      text-decoration: none;
+      transition: color 0.2s;
+    }
+    .footer-right a:hover { color: var(--text); }
+
+    /* ─── Scroll reveal ────────────────────────────────────────────────────── */
+    .reveal {
+      opacity: 0;
+      transform: translateY(20px);
+      transition: opacity 0.7s, transform 0.7s;
+    }
+    .reveal.visible {
+      opacity: 1;
+      transform: translateY(0);
+    }
+
+    /* ─── Animations ────────────────────────────────────────────────────────  */
+    @keyframes fadeUp {
+      from { opacity: 0; transform: translateY(16px); }
+      to   { opacity: 1; transform: translateY(0); }
+    }
+
+    /* ─── Ticker ────────────────────────────────────────────────────────────  */
+    .ticker-wrap {
+      overflow: hidden;
+      border-top: 1px solid var(--border);
+      border-bottom: 1px solid var(--border);
+      padding: 0.65rem 0;
+      background: var(--surface);
+    }
+    .ticker {
+      display: flex;
+      gap: 4rem;
+      width: max-content;
+      animation: ticker 28s linear infinite;
+    }
+    .ticker-item {
+      font-family: var(--ff-mono);
+      font-size: 0.9rem;
+      letter-spacing: 0.15em;
+      text-transform: uppercase;
+      color: var(--text-dim);
+      white-space: nowrap;
+      display: flex;
+      align-items: center;
+      gap: 1rem;
+    }
+    .ticker-item::before {
+      content: '✦';
+      color: var(--gold-dim);
+      font-size: 0.5rem;
+    }
+    @keyframes ticker {
+      0%   { transform: translateX(0); }
+      100% { transform: translateX(-50%); }
+    }
+
+    /* ─── Responsive ────────────────────────────────────────────────────────  */
+    @media (max-width: 768px) {
+      nav { padding: 1rem 1.5rem; }
+      .nav-links { display: none; }
+      section { padding: 4rem 1.5rem; }
+      .pipeline-flow { grid-template-columns: repeat(2, 1fr); }
+      .pipeline-flow::before { display: none; }
+      .features-grid { grid-template-columns: 1fr; }
+      .paper-card { grid-template-columns: 1fr; }
+      .modal-box { width: calc(100% - 2rem); padding: 2rem; }
+      footer { flex-direction: column; align-items: flex-start; }
+    }
+  </style>
 </head>
-
 <body>
 
-    <section class="hero">
-        <div class="hero-body">
-            <div class="container is-max-widescreen">
-                <div class="columns is-centered">
-                    <div class="column has-text-centered">
-                        <!-- <h1 class="title is-1 publication-title">
-                            <img src="static/images/logo.png" style="width:1.5em;vertical-align: middle">
-                            <span>DocLens</span>
-                        </h1> -->
-                        <h1 class="subtitle is-3 publication-title">
-                            <img src="static/images/logo.jpg"
-                                style="width:1.5em;vertical-align: middle; border-radius: 50%;">
-                            <b>PaperBanana:</b> Automating Academic Illustration for AI Scientists
-                        </h1>
-                        <div class="is-size-5 publication-authors">
-                            <span class="author-block">
-                                <a href="https://scholar.google.com/citations?user=oD2HPaYAAAAJ&hl=en"
-                                    target="_blank">Dawei Zhu</a><sup>1,2*</sup>,
-                            </span>
-                            <span class="author-block">
-                                <a href="https://scholar.google.com/citations?user=s6h8L_UAAAAJ&hl=en&oi=ao"
-                                    target="_blank">Rui Meng</a><sup>2</sup>,
-                            </span>
-                            <span class="author-block">
-                                <a href="https://scholar.google.com/citations?user=dNHNpxoAAAAJ&hl=en&oi=ao"
-                                    target="_blank">Yale Song</a><sup>2</sup>,
-                            </span>
-                            <span class="author-block">
-                                <a href="https://scholar.google.com/citations?user=J_RHFhUAAAAJ&hl=en&oi=ao"
-                                    target="_blank">Xiyu Wei</a><sup>1</sup>,
-                            </span>
-                            <span class="author-block">
-                                <a href="https://scholar.google.com/citations?user=RvBDhSwAAAAJ&hl=en&oi=ao"
-                                    target="_blank">Sujian Li</a><sup>1</sup>,
-                            </span>
-                            <span class="author-block">
-                                <a href="https://scholar.google.com/citations?user=ahSpJOAAAAAJ&hl=en&oi=ao"
-                                    target="_blank">Tomas Pfister</a><sup>2</sup>,
-                            </span>
-                            <span class="author-block">
-                                <a href="https://scholar.google.com/citations?user=kiFd6A8AAAAJ&hl=en&oi=ao"
-                                    target="_blank">Jinsung Yoon</a><sup>2</sup>
-                            </span>
-                        </div>
+<!-- ─── Navigation ──────────────────────────────────────────────────────────── -->
+<nav id="nav">
+  <a href="#" class="nav-logo">
+    <span class="banana">🍌</span>
+    <strong>cheap</strong>-paper-banana
+  </a>
+  <ul class="nav-links">
+    <li><a href="#pipeline">流程</a></li>
+    <li><a href="#features">特性</a></li>
+    <li><a href="#paper">论文</a></li>
+  </ul>
+  <a href="#" class="btn-enter" onclick="openModal(event)">进入应用</a>
+</nav>
 
-                        <br>
+<!-- ─── Hero ─────────────────────────────────────────────────────────────────── -->
+<section class="hero">
+  <div class="hero-grid"></div>
+  <div class="hero-content">
+    <p class="hero-eyebrow"><span></span>低消耗论文配图工作台<span></span></p>
+    <h1 class="hero-title">
+      cheap-<em>paper</em>-banana <span class="banana-emoji">🍌</span>
+    </h1>
+    <p class="hero-sub">更少无效 token，更低 API 开销，更直接的论文配图工作流</p>
+    <div class="hero-actions">
+      <a href="#" class="btn-primary" onclick="openModal(event)">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <path d="M15 3h4a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-4M10 17l5-5-5-5M15 12H3"/>
+        </svg>
+        进入 cheap-paper-banana
+      </a>
+      <a href="#pipeline" class="btn-secondary">
+        了解工作流程
+      </a>
+    </div>
+    <div class="hero-stats">
+      <div class="stat">
+        <span class="stat-num">5</span>
+        <span class="stat-label">专用智能体</span>
+      </div>
+      <div class="stat">
+        <span class="stat-num">292</span>
+        <span class="stat-label">基准测试用例</span>
+      </div>
+      <div class="stat">
+        <span class="stat-num">96%</span>
+        <span class="stat-label">检索成本节省</span>
+      </div>
+      <div class="stat">
+        <span class="stat-num">NeurIPS</span>
+        <span class="stat-label">发表级质量</span>
+      </div>
+    </div>
+  </div>
+</section>
 
-                        <div class="is-size-5 publication-authors">
-                            <span class="author-block"><sup>1</sup>Peking University</span>&nbsp;&nbsp;&nbsp; <br>
-                            <span class="author-block"><sup>2</sup>Google Cloud AI Research</span>
-                        </div>
+<!-- ─── Ticker ───────────────────────────────────────────────────────────────── -->
+<div class="ticker-wrap">
+  <div class="ticker" id="ticker">
+    <span class="ticker-item">方法架构图生成</span>
+    <span class="ticker-item">统计图表可视化</span>
+    <span class="ticker-item">多智能体协作</span>
+    <span class="ticker-item">批评–完善迭代</span>
+    <span class="ticker-item">参考驱动检索</span>
+    <span class="ticker-item">风格指南合成</span>
+    <span class="ticker-item">2K / 4K 精修</span>
+    <span class="ticker-item">国内 API 直连</span>
+    <!-- duplicate for seamless loop -->
+    <span class="ticker-item">方法架构图生成</span>
+    <span class="ticker-item">统计图表可视化</span>
+    <span class="ticker-item">多智能体协作</span>
+    <span class="ticker-item">批评–完善迭代</span>
+    <span class="ticker-item">参考驱动检索</span>
+    <span class="ticker-item">风格指南合成</span>
+    <span class="ticker-item">2K / 4K 精修</span>
+    <span class="ticker-item">国内 API 直连</span>
+  </div>
+</div>
 
-                        <br>
+<!-- ─── Pipeline Section ─────────────────────────────────────────────────────── -->
+<section id="pipeline" class="pipeline-section">
+  <div class="container">
+    <div class="pipeline-header reveal">
+      <p class="section-label">工作流程</p>
+      <h2 class="section-title">五智能体协作流水线</h2>
+      <p style="font-family:var(--ff-mono);font-size:0.8rem;color:var(--text-dim);max-width:560px;line-height:1.8;">
+        从原始方法论文本出发，经由五个专精智能体的接力，生成发表级学术配图。
+      </p>
+    </div>
 
-                        <div class="is-size-5 thanks">
-                            <span class="author-block">Corresponding author(s):</span>
-                            <span class="author-block"><a href="mailto:dwzhu@pku.edu.cn">dwzhu@pku.edu.cn</a>,</span>
-                            <span class="author-block"><a
-                                    href="mailto:lisujian@pku.edu.cn">lisujian@pku.edu.cn</a>,</span>
-                            <span class="author-block"><a
-                                    href="mailto:jinsungyoon@google.com">jinsungyoon@google.com</a></span>
-                        </div>
+    <div class="pipeline-flow reveal">
+      <div class="agent-card">
+        <div class="agent-icon">🔍</div>
+        <span class="agent-num">Agent 01</span>
+        <div class="agent-name">Retriever</div>
+        <p class="agent-desc">从参考库中<br>检索最相关<br>示例图表</p>
+      </div>
+      <div class="agent-card">
+        <div class="agent-icon">📐</div>
+        <span class="agent-num">Agent 02</span>
+        <div class="agent-name">Planner</div>
+        <p class="agent-desc">将方法内容<br>转化为详细<br>视觉描述</p>
+      </div>
+      <div class="agent-card">
+        <div class="agent-icon">🎨</div>
+        <span class="agent-num">Agent 03</span>
+        <div class="agent-name">Stylist</div>
+        <p class="agent-desc">依据风格指南<br>优化学术<br>美学规范</p>
+      </div>
+      <div class="agent-card">
+        <div class="agent-icon">✦</div>
+        <span class="agent-num">Agent 04</span>
+        <div class="agent-name">Visualizer</div>
+        <p class="agent-desc">文本描述转<br>高质量图像<br>或代码执行</p>
+      </div>
+      <div class="agent-card">
+        <div class="agent-icon">🔄</div>
+        <span class="agent-num">Agent 05</span>
+        <div class="agent-name">Critic</div>
+        <p class="agent-desc">多轮审查与<br>迭代精修<br>形成闭环</p>
+      </div>
+    </div>
+  </div>
+</section>
 
-                        <div class="column has-text-centered">
-                            <div class="publication-links">
-                                <span class="link-block">
-                                    <!-- Replace with your actual arXiv link -->
-                                    <a href="https://arxiv.org/abs/2601.23265" target="_blank"
-                                        class="external-link button is-normal is-rounded is-dark">
-                                        <span class="icon">
-                                            <i class="ai ai-arxiv"></i>
-                                        </span>
-                                        <span>arXiv</span>
-                                    </a>
-                                </span>
-                                <!-- Code Link. -->
-                                <span class="link-block">
-                                    <a href="https://github.com/dwzhu-pku/PaperBanana" target="_blank"
-                                        class="external-link button is-normal is-rounded is-dark">
-                                        <span class="icon">
-                                            <i class="fab fa-github"></i>
-                                        </span>
-                                        <span>Code</span>
-                                    </a>
-                                </span>
-                                <!-- Twitter Link. -->
-                                <span class="link-block">
-                                    <a href="https://x.com/dwzhu128/status/2018405593976103010"
-                                        class="external-link button is-normal is-rounded is-dark">
-                                        <span class="icon has-text-white">
-                                            <i class="fa-brands fa-x-twitter"></i>
-                                        </span>
-                                        <span>Twitter</span>
-                                    </a>
-                                </span>
-                            </div>
+<!-- ─── Quote Band ────────────────────────────────────────────────────────────── -->
+<div class="quote-band">
+  <p class="quote-text">
+    "cheap-paper-banana 保留多智能体论文配图能力，并把默认检索开销压到更适合真实使用的水平。"
+  </p>
+  <span class="quote-source">— cheap-paper-banana</span>
+</div>
 
-                        </div>
-                    </div>
-                </div>
-            </div>
+<!-- ─── Features Section ──────────────────────────────────────────────────────── -->
+<section id="features">
+  <div class="container">
+    <div class="reveal">
+      <p class="section-label">核心特性</p>
+      <h2 class="section-title">为真实使用成本<br>深度优化</h2>
+    </div>
+
+    <div class="features-grid reveal">
+      <div class="feature-item">
+        <span class="feature-icon">🌐</span>
+        <div class="feature-title">国内 API 直连</div>
+        <p class="feature-body">内置 Evolink / 老张 API 中转，无需翻墙，直接调用 Gemini、GPT-Image 等顶级模型。</p>
+        <span class="feature-tag">零 VPN</span>
+      </div>
+      <div class="feature-item">
+        <span class="feature-icon">⚡</span>
+        <div class="feature-title">96% 检索成本节省</div>
+        <p class="feature-body">精简检索模式仅发送图注（约 3 万 tokens），相比原版全文发送节省 96% API 费用。</p>
+        <span class="feature-tag">成本优化</span>
+      </div>
+      <div class="feature-item">
+        <span class="feature-icon">🖼️</span>
+        <div class="feature-title">并行候选生成</div>
+        <p class="feature-body">同时生成最多 20 张候选图，全程可视化每个 Agent 的中间状态，支持批量下载 ZIP。</p>
+        <span class="feature-tag">高效</span>
+      </div>
+      <div class="feature-item">
+        <span class="feature-icon">🔬</span>
+        <div class="feature-title">两类任务支持</div>
+        <p class="feature-body">方法架构图（概念图）与统计数据图（matplotlib 代码执行）双轨并行，全面覆盖论文需求。</p>
+        <span class="feature-tag">全覆盖</span>
+      </div>
+      <div class="feature-item">
+        <span class="feature-icon">✨</span>
+        <div class="feature-title">高分辨率精修</div>
+        <p class="feature-body">图生图精修模式，支持将已生成图像升至 2K / 4K 分辨率，并提供自定义改进描述。</p>
+        <span class="feature-tag">2K · 4K</span>
+      </div>
+      <div class="feature-item">
+        <span class="feature-icon">🇨🇳</span>
+        <div class="feature-title">全中文界面</div>
+        <p class="feature-body">操作界面、调试输出、错误提示均为中文，降低使用门槛，专为中文学术场景打造。</p>
+        <span class="feature-tag">本土化</span>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ─── Paper Section ─────────────────────────────────────────────────────────── -->
+<section id="paper" class="paper-section" style="background:var(--surface);border-top:1px solid var(--border);">
+  <div class="container">
+    <div class="reveal" style="margin-bottom:2rem;">
+      <p class="section-label">上游来源</p>
+    </div>
+    <div class="paper-card reveal">
+      <div>
+        <div class="paper-title">PaperBanana: Automating Academic Illustration for AI Scientists</div>
+        <div class="paper-authors">
+          Dawei Zhu · Rui Meng · Yale Song · Xiyu Wei · Sujian Li · Tomas Pfister · Jinsung Yoon<br>
+          Peking University &amp; Google Cloud AI Research
         </div>
-    </section>
+        <span class="paper-venue">arXiv · 2601.23265 · 2026</span>
+      </div>
+      <div class="paper-links">
+        <a href="https://arxiv.org/abs/2601.23265" target="_blank" class="paper-link">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14,2 14,8 20,8"/></svg>
+          arXiv 论文
+        </a>
+        <a href="https://github.com/dwzhu-pku/PaperBanana" target="_blank" class="paper-link">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 19c-5 1.5-5-2.5-7-3m14 6v-3.87a3.37 3.37 0 0 0-.94-2.61c3.14-.35 6.44-1.54 6.44-7A5.44 5.44 0 0 0 20 4.77 5.07 5.07 0 0 0 19.91 1S18.73.65 16 2.48a13.38 13.38 0 0 0-7 0C6.27.65 5.09 1 5.09 1A5.07 5.07 0 0 0 5 4.77a5.44 5.44 0 0 0-1.5 3.78c0 5.42 3.3 6.61 6.44 7A3.37 3.37 0 0 0 9 18.13V22"/></svg>
+          上游仓库
+        </a>
+        <a href="https://huggingface.co/datasets/dwzhu/PaperBananaBench" target="_blank" class="paper-link">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><ellipse cx="12" cy="5" rx="9" ry="3"/><path d="M21 12c0 1.66-4 3-9 3s-9-1.34-9-3"/><path d="M3 5v14c0 1.66 4 3 9 3s9-1.34 9-3V5"/></svg>
+          上游数据集
+        </a>
+      </div>
+    </div>
+  </div>
+</section>
 
-    <section class="hero teaser">
-        <div class="container is-max-desktop">
-            <div class="content has-text-centered">
-                <img src="static/images/teaser_figure.jpg" alt="PaperBanana Workflow" width="95%" />
-                <p class="is-size-6">
-                    Examples of methodology diagrams and statistical plots generated by <b>PaperBanana</b>, which show
-                    the potential of automating the generation of academic illustrations.
-                </p>
-            </div>
-        </div>
-    </section>
+<!-- ─── CTA Section ───────────────────────────────────────────────────────────── -->
+<section class="cta-section">
+  <div class="reveal">
+    <h2 class="cta-title">准备好了吗？</h2>
+    <p class="cta-sub">粘贴你的方法论文本，几分钟内获得发表级配图</p>
+    <a href="#" class="btn-primary" style="display:inline-flex;margin:0 auto;" onclick="openModal(event)">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="width:16px;height:16px;">
+        <path d="M15 3h4a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-4M10 17l5-5-5-5M15 12H3"/>
+      </svg>
+      立即开始使用
+    </a>
+  </div>
+</section>
 
+<!-- ─── Footer ────────────────────────────────────────────────────────────────── -->
+<footer>
+  <div class="footer-left">
+    🍌 cheap-paper-banana &nbsp;·&nbsp; 基于 Apache-2.0 协议 &nbsp;·&nbsp; 学术研究用途
+  </div>
+  <div class="footer-right">
+    <a href="https://arxiv.org/abs/2601.23265" target="_blank">论文</a>
+    <a href="https://github.com/dwzhu-pku/PaperBanana" target="_blank">上游 GitHub</a>
+    <a href="https://huggingface.co/datasets/dwzhu/PaperBananaBench" target="_blank">上游数据集</a>
+  </div>
+</footer>
 
-    <section class="section hero is-light">
-        <div class="container is-max-desktop">
-            <!-- Abstract -->
-            <div class="columns is-centered has-text-centered">
-                <div class="column is-four-fifths">
-                    <!-- <h2 class="title is-3">Abstract</h2> -->
-                    <div class="content has-text-justified">
-                        <p>
-                            Despite rapid advances in autonomous AI scientists powered by language models, generating
-                            publication-ready illustrations remains a labor-intensive bottleneck in the research
-                            workflow.
-                            To lift this burden, we introduce <b>PaperBanana</b>, an agentic framework for automated
-                            generation of publication-ready academic illustrations.
-                            Powered by state-of-the-art VLMs and image generation models,
-                            PaperBanana orchestrates specialized agents to retrieve references, plan content and style,
-                            render images, and iteratively refine via self-critique.
-                            To rigorously evaluate our framework, we introduce <b>PaperBananaBench</b>, comprising 292
-                            test cases for methodology diagrams curated from NeurIPS 2025 publications, covering diverse
-                            research domains and illustration styles.
-                            Comprehensive experiments demonstrate that PaperBanana consistently outperforms leading
-                            baselines in faithfulness, conciseness, readability, and aesthetics.
-                            We further show that our method effectively extends to the generation of high-quality
-                            statistical plots.
-                            Collectively,
-                            PaperBanana paves the way for the automated generation of publication-ready illustrations.
-                        </p>
-                    </div>
-                </div>
-            </div>
+<!-- ─── Login Modal ───────────────────────────────────────────────────────────── -->
+<div class="modal-backdrop" id="modal" onclick="handleBackdropClick(event)">
+  <div class="modal-box" id="modal-box">
+    <button class="modal-close" onclick="closeModal()" title="关闭">✕</button>
 
-        </div>
-    </section>
+    <p class="modal-eyebrow">cheap-paper-banana</p>
+    <h2 class="modal-title">进入<br>配图助手</h2>
 
-    <section class="section">
-        <div class="container is-max-desktop">
-            <div class="columns is-centered has-text-centered">
-                <div class="column is-four-fifths">
-                    <h2 class="title is-3">Method Overview</h2>
-                    <div class="content has-text-justified">
-                        <p>
-                            We propose PaperBanana, a reference-driven agentic framework for automated academic
-                            illustration. As illustrated in the diagram (<b>generated by <img
-                                    src="static/images/logo.jpg"
-                                    style="width:1.0em;vertical-align: middle; border-radius: 50%;"></b>) below,
-                            PaperBanana
-                            orchestrates a collaborative
-                            team of five specialized agents—Retriever, Planner, Stylist, Visualizer, and Critic—to
-                            transform raw scientific content into publication-quality diagrams and plots.
-                        </p>
-                    </div>
-                    <img id="model" width="100%" src="static/images/method_diagram.png">
+    <div class="form-group">
+      <label>账号 / 邮箱</label>
+      <input id="login-username" type="text" placeholder="your@email.com" autocomplete="username">
+    </div>
+    <div class="form-group">
+      <label>密码</label>
+      <input id="login-password" type="password" placeholder="••••••••" autocomplete="current-password">
+    </div>
 
-                    <br>
+    <div class="form-row">
+      <label class="form-check">
+        <input type="checkbox"> 记住我
+      </label>
+      <a href="#" class="form-forgot">忘记密码？</a>
+    </div>
 
-                    <div class="content has-text-justified">
-                        <ul>
-                            <li><strong>Retriever Agent</strong>: Identifies relevant reference examples to guide
-                                downstream agents.</li>
-                            <li><strong>Planner Agent</strong>: Acts as the cognitive core, translating context into
-                                detailed textual descriptions.</li>
-                            <li><strong>Stylist Agent</strong>: Ensures adherance to academic aesthetic standards by
-                                synthesizing guidelines from references.</li>
-                            <li><strong>Visualizer Agent</strong>: Transforms textual descriptions into visual output or
-                                executable code.</li>
-                            <li><strong>Critic Agent</strong>: Inspects generated images/plots against the source to
-                                provide feedback for refinement.</li>
-                        </ul>
-                    </div>
-                </div>
-            </div>
-        </div>
-    </section>
+    <button class="btn-login" onclick="handleLogin()">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="width:14px;height:14px;">
+        <path d="M15 3h4a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-4M10 17l5-5-5-5M15 12H3"/>
+      </svg>
+      登录并进入
+    </button>
 
-    <section class="section">
-        <div class="container is-max-desktop">
-            <div class="columns is-centered has-text-centered">
-                <div class="column is-four-fifths">
-                    <h2 class="title is-3">Benchmark Construction</h2>
-                    <div class="content has-text-justified">
-                        <p>
-                            The lack of benchmarks hinders rigorous evaluation of automated diagram generation.
-                            We address this with <b>PaperBananaBench</b>, a dedicated benchmark curated from NeurIPS
-                            2025 methodology diagrams,
-                            capturing the sophisticated aesthetics and diverse logical compositions of modern AI papers.
-                            The construction pipeline ensures high quality through: (1) Collection & Parsing, (2)
-                            Filtering, (3) Categorization, and (4) Human Curation. The final dataset comprises 584
-                            valid samples, partitioned into 292 test and 292 reference cases.
-                        </p>
-                    </div>
-                    <img src="static/images/plot_bench_stat.jpg" width="60%">
-                    <p class="is-size-7 has-text-centered">
-                        [Plot generated by <img src="static/images/logo.jpg"
-                            style="width:1.0em;vertical-align: middle; border-radius: 50%;"> from raw data] Statistics
-                        of the test set
-                        of PaperBananaBench (totaling 292 samples). The average length of source context / figure
-                        caption is 3,020.1 / 70.4 words.
-                    </p>
-                </div>
-            </div>
-        </div>
-    </section>
+    <div class="modal-divider"><span>或</span></div>
 
+    <a href="/app" class="btn-demo">
+      直接进入演示模式 →
+    </a>
+  </div>
+</div>
 
+<!-- ─── Scripts ───────────────────────────────────────────────────────────────── -->
+<script>
+  /* Nav scroll effect */
+  const nav = document.getElementById('nav');
+  window.addEventListener('scroll', () => {
+    nav.classList.toggle('scrolled', window.scrollY > 40);
+  });
 
+  /* Scroll reveal */
+  const observer = new IntersectionObserver(entries => {
+    entries.forEach((e, i) => {
+      if (e.isIntersecting) {
+        setTimeout(() => e.target.classList.add('visible'), i * 80);
+        observer.unobserve(e.target);
+      }
+    });
+  }, { threshold: 0.1 });
+  document.querySelectorAll('.reveal').forEach(el => observer.observe(el));
 
-    <section class="section">
-        <div class="container is-max-desktop">
-            <div class="columns is-centered has-text-centered">
-                <div class="column is-four-fifths">
-                    <h2 class="title is-3">Experimental Results</h2>
+  /* Modal */
+  function openModal(e) {
+    e?.preventDefault();
+    const m = document.getElementById('modal');
+    m.style.display = 'flex';
+    requestAnimationFrame(() => m.classList.add('active'));
+    document.body.style.overflow = 'hidden';
+  }
+  function closeModal() {
+    const m = document.getElementById('modal');
+    m.classList.remove('active');
+    setTimeout(() => {
+      m.style.display = 'none';
+      document.body.style.overflow = '';
+    }, 350);
+  }
+  function handleBackdropClick(e) {
+    if (e.target === document.getElementById('modal')) closeModal();
+  }
+  document.addEventListener('keydown', e => {
+    if (e.key === 'Escape') closeModal();
+  });
 
+  async function handleLogin() {
+    const btn   = document.querySelector('.btn-login');
+    const uname = document.getElementById('login-username').value.trim();
+    const pwd   = document.getElementById('login-password').value;
 
-                    <!-- <h3 class="title is-4">Main Results</h3> -->
-                    <div class="content has-text-justified">
-                        <p>
-                            We evaluate PaperBanana on <b>PaperBananaBench</b>, assessing performance across
-                            faithfulness, conciseness, readability, and aesthetics. Our method consistently
-                            outperforms leading baselines across all four evaluation dimensions.
-                        </p>
-                    </div>
-                    <img src="static/images/main_results.png" alt="Main Results of PaperBanana" width="100%">
-                    <br>
-                    <br>
-                    <br>
-                    <div class="content has-text-justified">
-                        <p>
-                            We further show that our method also seamlessly extends to the generation of high-quality
-                            statistical plots.
-                            The plot below was itself <b>generated by <img src="static/images/logo.jpg"
-                                    style="width:1.0em;vertical-align: middle; border-radius: 50%;"></b> from our raw
-                            data.
-                        </p>
-                    </div>
-                    <img src="static/images/plot_vanilla_vs_ours_v2.jpg" alt="Statistical Plots Comparison" width="80%">
-                </div>
-            </div>
-        </div>
-    </section>
+    if (!uname || !pwd) { showLoginError('请填写账号和密码'); return; }
 
-    <section class="section">
-        <div class="container is-max-desktop">
-            <div class="columns is-centered has-text-centered">
-                <div class="column is-four-fifths">
-                    <h2 class="title is-3">Two Advanced Applications</h2>
+    btn.disabled = true;
+    btn.innerHTML = '验证中…';
 
+    try {
+      const fd = new FormData();
+      fd.append('username', uname);
+      fd.append('password', pwd);
 
-                    <div class="content has-text-justified">
-                        <p>
-                            <b>1. Enhancing Aesthetics of Human-Drawn Diagrams.</b> We explore using our summarized
-                            aesthetic guidelines to elevate the aesthetic quality of
-                            existing human-drawn diagrams. Below is an example:
-                        </p>
-                    </div>
-                    <img src="static/images/discussion_enhance_style.jpg" width="80%">
-                    <br>
+      const res  = await fetch('/api/login', { method: 'POST', body: fd });
+      const data = await res.json();
 
-                    <div class="content has-text-justified">
-                        <p>
-                            <b>2. Coding vs Image Generation for Visualizing Statistical Plots.</b> We explore using
-                            image generation models for statistical plots generation, comparing with code-based
-                            approaches. The results below reveal distinct trade-offs: image generation excels in
-                            presentation but underperforms in content fidelity. [The plot below was itself generated by
-                            <img src="static/images/logo.jpg"
-                                style="width:1.0em;vertical-align: middle; border-radius: 50%;">, from our raw data]
-                        </p>
-                    </div>
-                    <img src="static/images/plot_code_vs_img.jpg" alt="Code vs Image Generation" width="80%">
-                </div>
-            </div>
-        </div>
-    </section>
+      if (data.ok) {
+        btn.innerHTML = '跳转中…';
+        window.location.href = data.redirect;
+      } else {
+        showLoginError(data.msg || '登录失败，请重试');
+        btn.disabled = false;
+        btn.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="width:14px;height:14px;"><path d="M15 3h4a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-4M10 17l5-5-5-5M15 12H3"/></svg> 登录并进入';
+      }
+    } catch (e) {
+      showLoginError('网络错误，请稍后重试');
+      btn.disabled = false;
+      btn.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="width:14px;height:14px;"><path d="M15 3h4a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-4M10 17l5-5-5-5M15 12H3"/></svg> 登录并进入';
+    }
+  }
 
+  function showLoginError(msg) {
+    let el = document.getElementById('login-error');
+    if (!el) {
+      el = document.createElement('p');
+      el.id = 'login-error';
+      el.style.cssText = 'color:#e05a5a;font-size:0.8rem;margin-top:0.7rem;font-family:var(--ff-mono);letter-spacing:0.06em;text-align:center;';
+      document.querySelector('.btn-login').insertAdjacentElement('afterend', el);
+    }
+    el.textContent = msg;
+  }
 
-    <section class="section">
-        <div class="container is-max-desktop">
-            <div class="columns is-centered has-text-centered">
-                <div class="column is-full">
-                    <h2 class="title is-3">Case Study</h2>
-                    <div class="content has-text-justified">
-                    </div>
-                    <div id="results-carousel" class="carousel results-carousel" data-slides-to-scroll="1">
-                        <div class="item">
-                            <div class="content has-text-justified is-size-6" style="padding: 1rem;">
-                                <p>
-                                    <b>Case Study of Diagram Generation.</b> Given the same source context and caption,
-                                    the vanilla Nano-Banana-Pro often produces diagrams with outdated color tones and
-                                    overly verbose content. In contrast, our PaperBanana generates results that are more
-                                    concise and aesthetically pleasing, while maintaining faithfulness to the source
-                                    context.
-                                </p>
-                            </div>
-                            <img src="static/images/case_diagram.png" width="100%">
-                        </div>
-                        <div class="item">
-                            <div class="content has-text-justified is-size-6" style="padding: 1rem;">
-                                <p>
-                                    <b>Enhancing Aesthetics.</b> Additional cases for enhancing the aesthetics of
-                                    human-drawn diagrams with our auto-summarized style guidelines. The polished
-                                    diagrams demonstrate significant stylistic improvements in color schemes,
-                                    typography, graphical elements, etc.
-                                </p>
-                            </div>
-                            <img src="static/images/case_style_polish.png" width="100%">
-                        </div>
-                        <div class="item">
-                            <div class="content has-text-justified is-size-6" style="padding: 1rem;">
-                                <p>
-                                    <b>Visualizing Statistical Plots.</b> Case study for visualizing statistical plots
-                                    with code and image generation. It is observed that the image generation model can
-                                    generate more visually appealing plots, but incurs more faithfulness errors such as
-                                    numerical hallucination or element repetition.
-                                </p>
-                            </div>
-                            <img src="static/images/case_plot_img_vs_code.png" width="100%">
-                        </div>
-                        <div class="item">
-                            <div class="content has-text-justified is-size-6" style="padding: 1rem;">
-                                <p>
-                                    <b>Failure Cases.</b> The primary failure mode involves connection errors, such as
-                                    redundant connections and mismatched source-target nodes. Our preliminary analysis
-                                    reveals that the critic model often fails to identify these connectivity issues,
-                                    suggesting these errors may originate from the foundation model's inherent
-                                    perception limitations.
-                                </p>
-                            </div>
-                            <img src="static/images/case_failure.png" width="100%">
-                        </div>
-                    </div>
-                </div>
-            </div>
-        </div>
-    </section>
-
-
-
-    <section class="section" id="BibTeX">
-        <div class="container is-max-desktop content">
-            <h2 class="title">BibTeX</h2>
-            <pre><code>
-            </code></pre>
-        </div>
-    </section>
-
-
-    <footer class="footer">
-        <div class="container">
-            <div class="content has-text-centered">
-                <!-- Replace with your paper's link -->
-                <a class="icon-link" target="_blank" href="https://arxiv.org/abs/2601.23265">
-                    <i class="fas fa-file-pdf"></i>
-                </a>
-                <!-- Replace with your code's link -->
-                <a class="icon-link" href="https://github.com/dwzhu-pku/PaperBanana" target="_blank"
-                    class="external-link">
-                    <i class="fab fa-github"></i>
-                </a>
-            </div>
-            <div class="columns is-centered">
-                <div class="column is-8">
-                    <div class="content">
-                        <p>
-                            This website is licensed under a <a rel="license" target="_blank"
-                                href="http://creativecommons.org/licenses/by-sa/4.0/">Creative
-                                Commons Attribution-ShareAlike 4.0 International License</a>.
-                        </p>
-                        <p>
-                            This means you are free to borrow the <a target="_blank"
-                                href="https://github.com/nerfies/nerfies.github.io">source code</a> of this website,
-                            we just ask that you link back to this page in the footer.
-                            Please remember to remove the analytics code included in the header of the website which
-                            you do not want on your website.
-                        </p>
-                    </div>
-                </div>
-            </div>
-        </div>
-    </footer>
-
-
+  /* Enter 键提交登录 */
+  document.addEventListener('keydown', e => {
+    if (e.key === 'Enter' && document.getElementById('modal').classList.contains('active')) {
+      handleLogin();
+    }
+  });
+</script>
 </body>
-
 </html>

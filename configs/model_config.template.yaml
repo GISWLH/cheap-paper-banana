@@ -12,7 +12,7 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-# Model and API Configuration for PaperVizAgent
+# Model and API Configuration for cheap-paper-banana
 
 # Default Models
 defaults:
@@ -24,3 +24,9 @@ api_keys:
   google_api_key: ""
   openai_api_key: ""
   anthropic_api_key: ""
+
+# 老张API —— Gemini 兼容代理，无需翻墙，价格更低
+# 获取 API Key：https://api.laozhang.ai
+laozhang:
+  api_key: ""
+  base_url: "https://api.laozhang.ai"

@@ -1,6 +1,11 @@
 google-genai
 streamlit
-asyncio
+fastapi
+uvicorn[standard]
+python-jose[cryptography]
+python-multipart
+httpx
+websockets
 aiofiles
 aiohttp
 pillow
@@ -10,6 +15,4 @@ json_repair
 anthropic
 openai
 matplotlib
-python-dotenv
 pyyaml
-google-auth

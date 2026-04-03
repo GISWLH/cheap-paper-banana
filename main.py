@@ -13,7 +13,7 @@
 # limitations under the License.
 
 """
-Main script to launch PaperVizAgent
+Main script to launch cheap-paper-banana batch processing
 """
 
 import asyncio
@@ -37,7 +37,7 @@ from utils import config, paperviz_processor
 async def main():
     """Main function"""
     # add command line args
-    parser = argparse.ArgumentParser(description="PaperVizAgent processing script")
+    parser = argparse.ArgumentParser(description="cheap-paper-banana batch processing script")
     parser.add_argument(
         "--dataset_name",
         type=str,
@@ -67,7 +67,7 @@ async def main():
         "--retrieval_setting",
         type=str,
         default="auto",
-        choices=["auto", "manual", "random", "none"],
+        choices=["auto", "auto-full", "manual", "random", "none"],
         help="retrieval setting for planner agent (default: auto)",
     )
     parser.add_argument(

@@ -1,183 +1,383 @@
-# PaperBanana-CN 学术配图助手 🍌
+<div align="center">
+  <h1>cheap-paper-banana</h1>
+  <img src="assets/cheap-paper-banana-hero.png" alt="cheap-paper-banana hero" width="100%" />
+</div>
 
-AI 驱动的学术论文配图生成工具 — 粘贴论文方法章节，自动生成高质量学术配图。
+<div align="center">
+  <strong>A low-waste academic figure workspace for researchers.</strong>
+  <br />
+  面向中文用户的低消耗论文配图工作台：减少不必要的全文检索消耗，兼容更便宜的第三方 API，并提供 `cheap-paper-banana` 配图、`Banana` 文生图、图像精修三条工作流。
+</div>
 
-基于开源项目 [PaperBanana](https://github.com/dwzhu-pku/PaperBanana)（[论文](https://huggingface.co/papers/2601.23265)）改造，全中文界面，国内可直接使用。
+<br />
 
-![示例效果](assets/teaser_figure.jpg)
+<div align="center">
+  <img src="https://img.shields.io/badge/Python-3.10%2B-F6C33B?style=flat-square&logo=python&logoColor=222" alt="Python 3.10+" />
+  <img src="https://img.shields.io/badge/FastAPI-auth%20gateway-8B5E1A?style=flat-square&logo=fastapi&logoColor=white" alt="FastAPI" />
+  <img src="https://img.shields.io/badge/Streamlit-drawing%20UI-EA5B2A?style=flat-square&logo=streamlit&logoColor=white" alt="Streamlit" />
+  <img src="https://img.shields.io/badge/Caddy-production%20proxy-D8A028?style=flat-square&logo=caddy&logoColor=222" alt="Caddy" />
+  <img src="https://img.shields.io/badge/License-Apache--2.0-5A3810?style=flat-square" alt="Apache-2.0" />
+</div>
 
----
+## Why `cheap-paper-banana`?
 
-## 功能介绍
+这个项目的核心不是“再包一层 UI”，而是把论文配图过程里最容易浪费钱、浪费 token、浪费网络条件的部分收紧：
 
-### 📊 生成候选配图
+- 默认检索模式 `auto` 发送图注 + methodology 本地提取的关键词 / 结构 / 关键句，约 `~30k-40k tokens / candidate`
+- 昂贵的 `auto-full` 仍然保留，但明确变成手动 opt-in，约 `~800k tokens / candidate`
+- 内置对国内可达的第三方 API 路径支持，降低直接接官方服务的门槛
+- `random` / `none` 两种零检索消耗模式仍然可用
+- 外网部署走 `FRP -> Caddy -> FastAPI / Streamlit`，比直接把开发代理暴露出去稳得多
 
-粘贴论文的**方法章节**和**图注**，自动生成多个候选配图供你挑选。
+如果你想要的是“更省、更直接、更适合中文用户”的论文配图体验，这就是 `cheap-paper-banana` 的重点。
 
-![生成界面](assets/screenshots/generate-input.jpg)
+## What You Get
 
-背后是 5 个 AI Agent 协作的流水线：
+### 1. cheap-paper-banana Workspace
 
+粘贴论文方法章节和图注，生成多组候选学术图：
+
+- 5-agent 流水线：`Retriever -> Planner -> Stylist -> Visualizer <-> Critic`
+- 支持并行生成 `1-20` 个候选方案
+- 支持查看候选图在不同阶段的演化结果
+- 支持 PNG 单图下载、ZIP 批量导出、JSON 结果保存
+- 默认模式会优先走更便宜的“methodology 提取摘要检索”
+
+### 2. Banana Workspace
+
+直接输入 prompt，生成一张科研插图或封面视觉：
+
+- 适合做 README 头图、方法概览图、信息图、海报视觉
+- 支持 `1K / 2K / 4K`
+- 支持 `16:9`、`21:9`、`1:1`、`9:16` 等比例
+- 内置老张 API 的 Nano Banana 系列模型选项
+
+### 3. Image Polish Workspace
+
+上传已有图片做最后一轮润色：
+
+- 图像放大
+- 局部风格修正
+- 细节重绘
+- 论文提交前的高分辨率整理
+
+## Screenshots
+
+### Main Workspace
+
+当前主工作台界面：
+
+![Main workspace](assets/cheap-paper-banana-workspace.png)
+
+### Landing Page
+
+登录前首页与入口页：
+
+![Landing page](assets/cheap-paper-banana-landing.png)
+
+## Cost Control, On Purpose
+
+默认检索策略是这个 fork 最重要的设计之一。
+
+| Retrieval mode | Approx. cost per candidate | Meaning |
+| --- | ---: | --- |
+| `auto` | `~30k-40k tokens` | 发送图注 + methodology 提取的关键词 / 结构 / 关键句，性价比最高，默认推荐 |
+| `auto-full` | `~800k tokens` | 发送完整 methodology，效果更强但非常贵 |
+| `random` | `0` | 随机抽取参考，不调用检索模型 |
+| `none` | `0` | 完全跳过参考检索 |
+
+这部分在代码里也是真实落地的，而不是 README 文案：
+
+- `agents/retriever_agent.py` 中 `auto` 会走本地 methodology 压缩提取，再把摘要送进检索
+- `auto-full` 才会把完整 `content` 拼进 prompt
+- UI 里已经给这两种模式加了显式费用提示
+
+## Architecture
+
+### Runtime stack
+
+```text
+Browser
+  -> FastAPI (:8000 or :8001)
+       - landing page
+       - login
+       - JWT cookie auth
+       - /auth/check for Caddy
+  -> Streamlit (:8501)
+       - cheap-paper-banana workspace
+       - Banana workspace
+       - Image Polish workspace
 ```
-检索器 → 规划器 → 风格化器 → 可视化器 → 评审器
-  │         │          │           │          │
-从参考库  将文字转为  优化学术    生成图像   审查图像
-找类似图  图表描述    美学风格              提出改进
+
+### Recommended public path
+
+```text
+FRP -> Caddy -> FastAPI / Streamlit
 ```
 
-评审器和可视化器会自动迭代 3 轮，逐步优化图表质量。
+不要把 FRP 直接打到开发态的 `/stream` 代理上。公网环境推荐使用仓库里的正式入口脚本和 `Caddyfile`。
 
-- 支持并行生成 1-20 个候选方案
-- 支持 21:9 / 16:9 / 3:2 等宽高比
-- 每个候选可查看演化时间线（每个阶段的中间结果）
-- 单张下载 / ZIP 批量下载 / JSON 完整结果导出
+### Core files
 
-![生成结果](assets/screenshots/generate-results.png)
+- `server.py`: FastAPI 登录、JWT Cookie、`/auth/check`、`/app` 路由
+- `demo.py`: Streamlit 主界面，包含 3 个工作区
+- `utils/paperviz_processor.py`: 5-agent 编排主流程
+- `agents/`: Retriever / Planner / Stylist / Visualizer / Critic / Polish
+- `providers/`: 文本 / 图像 Provider 抽象与 Evolink 参考实现
+- `linux-dev.sh`: Linux 本地开发启动器
+- `linux-start.sh`: Linux 正式入口启动器
+- `Caddyfile`: 生产代理配置
 
-### ✨ 图片精修
+## Quick Start
 
-上传已生成的配图或任意图片，描述修改需求，生成 2K/4K 高分辨率版本。
+### Option A: One-click local launch
 
-![精修界面](assets/screenshots/refine-input.jpg)
+#### Windows
 
-- 支持 image-to-image 编辑（基于原图修改）
-- 支持纯文字描述重新生成
-- 支持放大到 2K / 4K 分辨率
+双击：
 
-![精修结果](assets/screenshots/refine-results.png)
+```text
+win-start.bat
+```
 
-### 💰 智能检索，省 96% API 费用
+#### macOS
 
-原版 PaperBanana 的参考图检索会把 200 篇论文**全文**塞进 prompt，单次消耗 **~80 万 tokens**。我们优化为默认仅发送图注，降至 **~3 万 tokens**，效果基本不变。
+双击：
 
-| 检索模式 | Token 消耗/候选 | 说明 |
-|---------|:-----------:|------|
-| `auto` | ~3 万 | LLM 智能匹配参考图，仅发送图注 **（推荐）** |
-| `auto-full` | ~80 万 | 发送完整论文文本，高精度但费用高 |
-| `random` | 0 | 随机选 10 个参考，不调 API |
-| `none` | 0 | 不使用参考图 |
+```text
+mac-start.command
+```
 
-> 默认配置（5 候选 + `auto`）比原版省 **96%** 检索费用，界面上每种模式都有费用提示，不会踩坑。
-
-### 🔧 多 API 支持
-
-内置两种 API 提供商，开箱即用：
-
-| 模式 | 说明 | 网络要求 |
-|------|------|---------|
-| **Evolink**（默认） | 国内 API 代理，直连可用 | 无需翻墙 |
-| **Google Gemini** | Google 官方 API | 需要科学上网 |
-
-在界面侧边栏一键切换，模型名称自动更新。
-
-> **说明**：本工具与 Evolink 无任何商业关联，仅作为内置的国内可用 API 方案提供。项目采用 Provider 抽象架构（见 `providers/` 目录），你可以自行集成任何兼容 OpenAI 接口的 API 服务商（如智谱 AI、通义千问、硅基流动、火山引擎等），只需参照 `providers/base.py` 的接口实现一个新的 Provider 即可。
-
----
-
-## 快速开始
-
-### 第一步：获取 API Key
-
-**推荐 Evolink（国内直连）**：前往 https://evolink.ai/dashboard/keys 注册获取
-
-也可以用 Google Gemini：前往 https://aistudio.google.com/apikey 获取（需翻墙）
-
-### 第二步：启动程序
-
-**macOS 用户**：双击 `mac-start.command`
-
-**Windows 用户**：双击 `win-start.bat`
-
-首次启动会自动完成以下操作（约 2-3 分钟）：
-1. 检测或自动安装 Python（>= 3.10）
-2. 创建虚拟环境
-3. 安装所有依赖
-4. 启动程序并自动打开浏览器
-
-之后每次启动只需几秒。
-
-### 第三步：使用
-
-1. 在左侧边栏选择 API 提供商，填入 API Key
-2. 切换到「生成候选方案」标签页
-3. 粘贴论文方法章节内容 + 图注
-4. 点击「生成候选方案」，等待几分钟
-5. 从生成的多个候选图中挑选满意的下载
-
----
-
-## 侧边栏设置说明
-
-| 设置项 | 说明 |
-|--------|------|
-| API Provider | Evolink（国内直连）或 Gemini（需翻墙） |
-| API Key | 对应提供商的密钥 |
-| 文本模型 | 用于规划/评审的模型（默认 gemini-2.5-flash） |
-| 图像模型 | 用于生成图片的模型（默认 nano-banana-2-lite） |
-| 流水线模式 | `demo_planner_critic`（快速）或 `demo_full`（含风格化，更美观） |
-| 检索设置 | auto / auto-full / random / none，详见上方 [检索费用对比](#-智能检索省-96-api-费用) |
-| 候选方案数量 | 1-20，建议 3-5 个 |
-| 宽高比 | 21:9 / 16:9 / 3:2 |
-| 最大评审轮次 | 1-5，默认 3 轮 |
-
----
-
-## 手动安装（可选）
-
-如果一键脚本有问题，可以手动安装：
+#### Linux local development
 
 ```bash
-# 1. 确保已安装 Python 3.10+
-python3 --version
+chmod +x linux-dev.sh
+./linux-dev.sh
+```
 
-# 2. 创建虚拟环境
+### Option B: Linux public / FRP entry
+
+```bash
+chmod +x linux-start.sh
+./linux-start.sh
+```
+
+默认端口：
+
+| Component | Default port |
+| --- | ---: |
+| Caddy public entry | `8000` |
+| FastAPI internal | `8001` |
+| Streamlit internal | `8501` |
+
+### Option C: Manual setup
+
+```bash
 python3 -m venv .venv
-source .venv/bin/activate   # macOS/Linux
-# .venv\Scripts\activate    # Windows
-
-# 3. 安装依赖
+source .venv/bin/activate
 pip install -r requirements.txt
-
-# 4. 启动
-streamlit run demo.py --server.port 8501
 ```
 
-浏览器打开 http://localhost:8501 即可使用。
+终端 1：
 
----
-
-## 常见问题
-
-**Q: 启动时报错找不到 Python？**
-A: 一键脚本会自动下载便携版 Python，请确保网络通畅。也可以手动安装 Python 3.10+ 后重试。
-
-**Q: Evolink 和 Gemini 有什么区别？**
-A: 功能完全一样。Evolink 是国内代理，不需要翻墙；Gemini 是 Google 官方接口，需要科学上网。
-
-**Q: 生成一次大概花多少钱？**
-A: 取决于候选数量和检索模式。默认配置（5 候选 + `auto` 检索）约消耗 15 万文本 tokens + 5 次图像生成。比原版省 96% 检索费用。具体价格请查看 API 服务商的定价页面。
-
-**Q: 生成需要多久？**
-A: 5 个候选方案通常需要 10-15 分钟。单个候选约 2-3 分钟。
-
-**Q: 可以不用参考数据集吗？**
-A: 可以。将检索设置改为 `none` 即可，此时不需要 `data/` 目录中的数据集。
-
-**Q: 如何停止程序？**
-A: macOS 在终端按 `Ctrl+C`；Windows 关闭命令行窗口即可。
-
-**Q: 如何集成其他 API 服务商？**
-A: 参照 `providers/base.py` 定义的接口，实现 `generate_text()` 和 `generate_image()` 两个方法即可。可以参考 `providers/evolink.py` 的实现。
-
----
-
-## 致谢
-
-本项目基于 [PaperBanana](https://github.com/dwzhu-pku/PaperBanana) 开源项目改造。原始论文：
-
-```
-Zhu, Dawei, et al. "PaperBanana: Automating Academic Illustration for AI Scientists."
-arXiv preprint arXiv:2601.23265 (2026).
+```bash
+PB_DEV=true STREAMLIT_PORT=8501 \
+  .venv/bin/uvicorn server:app --host 0.0.0.0 --port 8001
 ```
 
-许可证：Apache-2.0
+终端 2：
+
+```bash
+.venv/bin/streamlit run demo.py \
+  --server.port 8501 \
+  --server.address 127.0.0.1 \
+  --server.baseUrlPath /stream
+```
+
+浏览器打开：
+
+```text
+http://127.0.0.1:8001
+```
+
+## First Login
+
+开发默认账号密码来自 `server.py`：
+
+- Username: `admin`
+- Password: `paperbanana`
+
+正式环境务必通过环境变量覆盖：
+
+```bash
+export PB_USER='your-user'
+export PB_PASS='your-password'
+export PB_SECRET='a-long-random-secret'
+```
+
+## Providers and Models
+
+当前界面支持 3 种服务商切换：
+
+| Provider | Use case | Network |
+| --- | --- | --- |
+| `evolink` | 默认推荐，国内更直接 | 无需翻墙 |
+| `laozhang` | Banana / Nano Banana 系列图像生成 | 无需翻墙 |
+| `gemini` | 官方 Gemini 路径 | 需要科学上网 |
+
+默认图像模型配置大致如下：
+
+- `evolink`: `nano-banana-2-lite`
+- `gemini`: `gemini-2.0-flash-preview-image-generation`
+- `laozhang`: `gemini-3.1-flash-image-preview`
+
+说明：
+
+- 本项目与 Evolink、老张 API 没有商业从属关系
+- `providers/base.py` 已经定义了统一 Provider 接口
+- 如果你要接新的第三方服务，最稳的方式是照着 `providers/evolink.py` 再实现一个 Provider
+
+## Data and References
+
+参考检索默认读取：
+
+```text
+data/PaperBananaBench/diagram/ref.json
+data/PaperBananaBench/plot/ref.json
+```
+
+但这个 fork 做了更宽松的首启处理：
+
+- 启动脚本会自动创建空的 `ref.json`
+- 没有完整数据集时，依然可以先跑 UI
+- 想完全跳过参考检索时，把模式切到 `none`
+
+如果你要使用原始参考数据，请参考原项目 / Hugging Face 数据集说明。
+
+## Configuration
+
+### UI-first configuration
+
+最简单的方式是在界面上填写：
+
+- Provider
+- API Key
+- 文本模型
+- 图像模型
+
+### Optional config file
+
+可以把：
+
+```text
+configs/model_config.template.yaml
+```
+
+复制为：
+
+```text
+configs/model_config.yaml
+```
+
+作为默认配置回退来源。
+
+### Useful environment variables
+
+| Variable | Meaning |
+| --- | --- |
+| `PB_SECRET` | JWT 签名密钥 |
+| `PB_USER` / `PB_PASS` | 登录账号密码 |
+| `PB_DEV` | 是否走开发模式 |
+| `STREAMLIT_PORT` | Streamlit 端口 |
+| `PUBLIC_PORT` | Caddy 对外端口 |
+| `FASTAPI_PORT` | FastAPI 内部端口 |
+| `EVOLINK_API_KEY` | Evolink API Key |
+| `LAOZHANG_API_KEY` | 老张 API Key |
+| `GOOGLE_API_KEY` | Gemini API Key |
+
+## Deployment Notes
+
+### Recommended
+
+```text
+FRP -> Caddy -> FastAPI / Streamlit
+```
+
+理由：
+
+- Streamlit WebSocket 更稳定
+- 登录鉴权统一由 FastAPI 处理
+- `/auth/check` 可直接给 Caddy `forward_auth`
+- 避免把开发代理路径直接暴露到外网
+
+### Caddy requirement
+
+`linux-start.sh` 依赖本机可用的 `caddy`：
+
+- 系统 PATH 中有 `caddy`
+- 或通过 `CADDY_BIN=/path/to/caddy ./linux-start.sh`
+- 或放在 `runtime/bin/caddy`
+
+## Project Layout
+
+```text
+.
+├── agents/                  # 多 agent 逻辑
+├── assets/                  # README 头图、截图、项目素材
+├── configs/                 # 模型与 API 配置模板
+├── data/                    # 参考数据
+├── docs/                    # 开发记录与集成报告
+├── providers/               # Provider 抽象与实现
+├── utils/                   # 配置、调用封装、主处理器
+├── demo.py                  # Streamlit UI
+├── server.py                # FastAPI auth gateway
+├── Caddyfile                # 生产代理
+├── linux-dev.sh             # Linux 本地开发启动脚本
+├── linux-start.sh           # Linux 公网入口脚本
+└── README.md
+```
+
+## Development Notes
+
+常用命令：
+
+```bash
+pip install -r requirements.txt
+python -c "import ast; ast.parse(open('demo.py', encoding='utf-8').read()); print('OK')"
+```
+
+本地开发双进程：
+
+```bash
+.venv/bin/streamlit run demo.py --server.port 8501 --server.address 127.0.0.1 --server.headless true
+.venv/bin/uvicorn server:app --host 0.0.0.0 --port 8000 --reload
+```
+
+## Credits
+
+- Upstream repository: [PaperBanana](https://github.com/dwzhu-pku/PaperBanana)
+- Upstream paper: [PaperBanana: Automating Academic Illustration for AI Scientists](https://huggingface.co/papers/2601.23265)
+- Upstream dataset: [PaperBananaBench](https://huggingface.co/datasets/dwzhu/PaperBananaBench)
+
+这个 fork 主要做了三类事情：
+
+- 中文化工作流与更适合本地部署的入口
+- 成本控制导向的检索与 Provider 选择
+- 更完整的 FastAPI + Streamlit + Caddy 发布链路
+
+## Citation
+
+如果这个项目对你有帮助，也请引用原始论文：
+
+```bibtex
+@article{zhu2026paperbanana,
+  title={PaperBanana: Automating Academic Illustration for AI Scientists},
+  author={Zhu, Dawei and Meng, Rui and Song, Yale and Wei, Xiyu and Li, Sujian and Pfister, Tomas and Yoon, Jinsung},
+  journal={arXiv preprint arXiv:2601.23265},
+  year={2026}
+}
+```
+
+## License
+
+Apache-2.0

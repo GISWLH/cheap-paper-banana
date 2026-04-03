@@ -29,3 +29,6 @@ Thumbs.db
 .env
 .env.local
 *.log
+.venv.backup-*/
+token_usage_logs.csv
+2601.23265v1.pdf

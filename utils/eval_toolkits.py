@@ -13,7 +13,7 @@
 # limitations under the License.
 
 """
-Evaluation toolkits for PaperVizAgent
+Evaluation toolkits for cheap-paper-banana
 """
 
 import json_repair

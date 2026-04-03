@@ -32,7 +32,7 @@ class ExpConfig:
     split_name: str = "test"
     temperature: float = 1.0
     exp_mode: str = ""
-    retrieval_setting: Literal["auto", "manual", "random", "none"] = "auto"
+    retrieval_setting: Literal["auto", "auto-full", "manual", "random", "none"] = "auto"
     max_critic_rounds: int = 3
     model_name: str = ""
     image_model_name: str = ""
@@ -42,8 +42,9 @@ class ExpConfig:
     timestamp: str | None = None
 
     def __post_init__(self):
-        os.environ["TZ"] = "America/Los_Angeles" # set the timezone as you like
-        time.tzset()  # Only needed once after setting TZ
+        if hasattr(time, "tzset"):  # Unix only
+            os.environ["TZ"] = "America/Los_Angeles"
+            time.tzset()
         
         # Fallback to yaml config if no model_name provided
         if not self.model_name or not self.image_model_name:

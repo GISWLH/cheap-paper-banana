@@ -134,15 +134,19 @@ class VisualizerAgent(BaseAgent):
                 if cfg["use_image_generation"]:
                     # Evolink 图像生成（异步任务模式）
                     aspect_ratio = "1:1"
-                    if "additional_info" in data and "rounded_ratio" in data["additional_info"]:
-                        aspect_ratio = data["additional_info"]["rounded_ratio"]
+                    image_size = "2K"
+                    if "additional_info" in data:
+                        if "rounded_ratio" in data["additional_info"]:
+                            aspect_ratio = data["additional_info"]["rounded_ratio"]
+                        if "image_size" in data["additional_info"]:
+                            image_size = data["additional_info"]["image_size"]
 
                     response_list = await generation_utils.call_evolink_image_with_retry_async(
                         model_name=self.model_name,
                         prompt=prompt_text,
                         config={
                             "aspect_ratio": aspect_ratio,
-                            "quality": "2K",
+                            "quality": image_size,
                         },
                         max_attempts=5,
                         retry_delay=30,
@@ -150,6 +154,49 @@ class VisualizerAgent(BaseAgent):
                 else:
                     # Evolink 文本生成（用于代码生成）
                     response_list = await generation_utils.call_evolink_text_with_retry_async(
+                        model_name=self.exp_config.model_name,
+                        contents=content_list,
+                        config={
+                            "system_prompt": self.system_prompt,
+                            "temperature": self.exp_config.temperature,
+                            "max_output_tokens": cfg["max_output_tokens"],
+                        },
+                        max_attempts=5,
+                        retry_delay=30,
+                    )
+            elif self.exp_config.provider == "laozhang":
+                if cfg["use_image_generation"]:
+                    # 老张API 图像生成（Nano Banana，Gemini /v1beta 路径）
+                    from google.genai import types
+                    aspect_ratio = "1:1"
+                    image_size = "1k"
+                    if "additional_info" in data:
+                        if "rounded_ratio" in data["additional_info"]:
+                            aspect_ratio = data["additional_info"]["rounded_ratio"]
+                        if "image_size" in data["additional_info"]:
+                            image_size = data["additional_info"]["image_size"].lower()
+                    response_list = await generation_utils.call_laozhang_image_with_retry_async(
+                        model_name=self.model_name,
+                        contents=content_list,
+                        config=types.GenerateContentConfig(
+                            system_instruction=self.system_prompt,
+                            temperature=self.exp_config.temperature,
+                            candidate_count=1,
+                            max_output_tokens=cfg["max_output_tokens"],
+                            response_modalities=["IMAGE"],
+                            image_config=types.ImageConfig(
+                                aspect_ratio=aspect_ratio,
+                                image_size=image_size,
+                            ),
+                        ),
+                        max_attempts=5,
+                        retry_delay=30,
+                        error_context=desc_key,
+                        preserve_error_message=True,
+                    )
+                else:
+                    # 老张API 文本生成（代码生成，OpenAI 兼容路径）
+                    response_list = await generation_utils.call_laozhang_text_with_retry_async(
                         model_name=self.exp_config.model_name,
                         contents=content_list,
                         config={
@@ -170,12 +217,16 @@ class VisualizerAgent(BaseAgent):
                 }
                 if cfg["use_image_generation"]:
                     aspect_ratio = "1:1"
-                    if "additional_info" in data and "rounded_ratio" in data["additional_info"]:
-                        aspect_ratio = data["additional_info"]["rounded_ratio"]
+                    image_size = "1k"
+                    if "additional_info" in data:
+                        if "rounded_ratio" in data["additional_info"]:
+                            aspect_ratio = data["additional_info"]["rounded_ratio"]
+                        if "image_size" in data["additional_info"]:
+                            image_size = data["additional_info"]["image_size"].lower()
                     gen_config_args["response_modalities"] = ["IMAGE"]
                     gen_config_args["image_config"] = types.ImageConfig(
                         aspect_ratio=aspect_ratio,
-                        image_size="1k",
+                        image_size=image_size,
                     )
                 response_list = await generation_utils.call_gemini_with_retry_async(
                     model_name=self.model_name,
@@ -183,6 +234,8 @@ class VisualizerAgent(BaseAgent):
                     config=types.GenerateContentConfig(**gen_config_args),
                     max_attempts=5,
                     retry_delay=30,
+                    error_context=desc_key,
+                    preserve_error_message=cfg["use_image_generation"],
                 )
             elif "gpt-image" in self.model_name:
                 image_config = {
@@ -202,10 +255,16 @@ class VisualizerAgent(BaseAgent):
                 raise ValueError(f"Unsupported model: {self.model_name}")
 
             if not response_list or not response_list[0]:
+                data[f"{desc_key}_generation_error"] = "API returned an empty response."
                 print(f"[DEBUG] [VisualizerAgent] ⚠️ {desc_key}: API 返回空响应")
                 continue
 
             print(f"[DEBUG] [VisualizerAgent] {desc_key}: API 响应长度={len(response_list[0])}, 值前20字={response_list[0][:20]}...")
+
+            if isinstance(response_list[0], str) and response_list[0].startswith("Error"):
+                data[f"{desc_key}_generation_error"] = response_list[0]
+                print(f"[DEBUG] [VisualizerAgent] ❌ {desc_key}: {response_list[0]}")
+                continue
 
             # Post-process based on task type
             if cfg["use_image_generation"]:
@@ -216,6 +275,7 @@ class VisualizerAgent(BaseAgent):
                     data[f"{desc_key}_base64_jpg"] = converted_jpg
                     print(f"[DEBUG] [VisualizerAgent] ✓ {desc_key}_base64_jpg 已生成, 大小={len(converted_jpg)}")
                 else:
+                    data[f"{desc_key}_generation_error"] = "Image conversion failed: upstream payload was not a valid image."
                     print(f"[DEBUG] [VisualizerAgent] ❌ {desc_key}: 图像转换失败")
             else:
                 raw_code = response_list[0]

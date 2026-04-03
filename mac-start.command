@@ -1,6 +1,6 @@
 #!/bin/bash
 # ============================================================
-#  PaperBanana 论文图表助手 — macOS 一键启动脚本
+#  cheap-paper-banana 科研绘图工具台 — macOS 一键启动脚本
 #  双击此文件即可启动，首次运行自动安装所有依赖
 # ============================================================
 
@@ -12,7 +12,7 @@ PYTHON_MIN_MINOR=10
 VENV_DIR=".venv"
 RUNTIME_DIR="runtime"
 PORT=8501
-APP_NAME="PaperBanana 论文图表助手"
+APP_NAME="cheap-paper-banana 科研绘图工具台"
 
 # ─── 进入项目目录（.command 文件从 Finder 打开时 cwd 是 $HOME）──
 cd "$(dirname "$0")"

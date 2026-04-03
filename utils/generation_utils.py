@@ -117,14 +117,59 @@ if openai_api_key:
     except ImportError:
         print("警告：未安装 openai，OpenAI Client 不可用。")
 
+# ==================== 老张API 初始化 ====================
+# 文本：EvolinkProvider → /v1/chat/completions (OpenAI 兼容)
+# 图像：genai.Client   → /v1beta/models/...    (Nano Banana 系列)
+
+laozhang_client = None            # genai.Client，用于图像生成
+laozhang_evolink_provider = None  # EvolinkProvider，用于文本生成
+laozhang_base_url = get_config_val("laozhang", "base_url", "LAOZHANG_BASE_URL", "https://api.laozhang.ai")
+laozhang_api_key = get_config_val("laozhang", "api_key", "LAOZHANG_API_KEY", "")
+
+if laozhang_api_key:
+    try:
+        from google import genai
+        laozhang_client = genai.Client(api_key=laozhang_api_key, http_options={"base_url": laozhang_base_url})
+        print(f"已初始化 老张API 图像 Client (base_url={laozhang_base_url})")
+    except ImportError:
+        print("警告：未安装 google-genai，老张API 图像 Client 不可用。")
+    try:
+        from providers.evolink import EvolinkProvider
+        laozhang_evolink_provider = EvolinkProvider(api_key=laozhang_api_key, base_url=laozhang_base_url)
+        print(f"已初始化 老张API 文本 Provider (base_url={laozhang_base_url})")
+    except Exception as e:
+        print(f"警告：老张API 文本 Provider 初始化失败: {e}")
+else:
+    print("提示：未配置 LAOZHANG_API_KEY，老张API 不可用。")
+
+
+def init_laozhang_client(api_key: str, base_url: str = ""):
+    """用指定的 API Key 初始化或更新 老张API Client（供界面动态传入）。"""
+    global laozhang_client, laozhang_evolink_provider
+    if not api_key:
+        return
+    url = base_url or laozhang_base_url
+    try:
+        from google import genai
+        laozhang_client = genai.Client(api_key=api_key, http_options={"base_url": url})
+        print(f"已通过界面初始化 老张API 图像 Client (base_url={url})")
+    except ImportError:
+        print("警告：未安装 google-genai，老张API 图像 Client 不可用。")
+    try:
+        from providers.evolink import EvolinkProvider
+        laozhang_evolink_provider = EvolinkProvider(api_key=api_key, base_url=url)
+        print(f"已通过界面初始化 老张API 文本 Provider (base_url={url})")
+    except Exception as e:
+        print(f"警告：老张API 文本 Provider 初始化失败: {e}")
+
 
 # ==================== Evolink 调用函数 ====================
 
 async def call_evolink_text_with_retry_async(
-    model_name, contents, config, max_attempts=5, retry_delay=5, error_context=""
+    model_name, contents, config, max_attempts=5, retry_delay=5, error_context="", _provider=None
 ):
     """
-    通过 Evolink Provider 进行文本生成。
+    通过 Evolink Provider（或兼容的 OpenAI 格式 Provider）进行文本生成。
 
     Args:
         model_name: 模型名称（如 "gemini-2.5-flash"）
@@ -133,10 +178,12 @@ async def call_evolink_text_with_retry_async(
         max_attempts: 最大重试次数
         retry_delay: 重试间隔
         error_context: 错误上下文
+        _provider: 可选，指定使用的 Provider 实例（默认使用全局 evolink_provider）
     """
-    print(f"[DEBUG] call_evolink_text: model={model_name}, provider={'已初始化' if evolink_provider else '未初始化'}")
-    if evolink_provider is None:
-        raise RuntimeError("Evolink Provider 未初始化，请检查 EVOLINK_API_KEY 配置。")
+    provider = _provider if _provider is not None else evolink_provider
+    print(f"[DEBUG] call_evolink_text: model={model_name}, provider={'已初始化' if provider else '未初始化'}")
+    if provider is None:
+        raise RuntimeError("Provider 未初始化，请检查 API Key 配置。")
 
     # 从 config 中提取参数（兼容 types.GenerateContentConfig 和 dict）
     if hasattr(config, 'system_instruction'):
@@ -155,7 +202,7 @@ async def call_evolink_text_with_retry_async(
         max_output_tokens = 50000
         print(f"[DEBUG] call_evolink_text: 使用默认参数, config type={type(config)}")
 
-    return await evolink_provider.generate_text(
+    return await provider.generate_text(
         model_name=model_name,
         contents=contents,
         system_prompt=system_prompt,
@@ -238,9 +285,16 @@ def _convert_to_gemini_parts(contents):
 
 
 async def call_gemini_with_retry_async(
-    model_name, contents, config, max_attempts=5, retry_delay=5, error_context=""
+    model_name,
+    contents,
+    config,
+    max_attempts=5,
+    retry_delay=5,
+    error_context="",
+    _client=None,
+    preserve_error_message: bool = False,
 ):
-    """原始 Gemini API 异步调用（保留兼容性）"""
+    """原始 Gemini API 异步调用（保留兼容性）。可通过 _client 指定客户端实例（如老张API）。"""
     from google.genai import types
 
     result_list = []
@@ -249,9 +303,10 @@ async def call_gemini_with_retry_async(
         config.candidate_count = 8
 
     current_contents = contents
+    last_error = ""
     for attempt in range(max_attempts):
         try:
-            client = gemini_client
+            client = _client if _client is not None else gemini_client
             gemini_contents = _convert_to_gemini_parts(current_contents)
             response = await client.aio.models.generate_content(
                 model=model_name, contents=gemini_contents, config=config
@@ -260,6 +315,7 @@ async def call_gemini_with_retry_async(
             if "nanoviz" in model_name or "image" in model_name:
                 raw_response_list = []
                 if not response.candidates or not response.candidates[0].content.parts:
+                    last_error = "No image returned by upstream service"
                     print(f"[Warning]: Failed to generate image, retrying in {retry_delay} seconds...")
                     await asyncio.sleep(retry_delay)
                     continue
@@ -281,6 +337,7 @@ async def call_gemini_with_retry_async(
                 break
 
         except Exception as e:
+            last_error = str(e)
             context_msg = f" for {error_context}" if error_context else ""
             current_delay = min(retry_delay * (2 ** attempt), 30)
             print(
@@ -290,11 +347,54 @@ async def call_gemini_with_retry_async(
                 await asyncio.sleep(current_delay)
             else:
                 print(f"Error: All {max_attempts} attempts failed{context_msg}")
-                result_list = ["Error"] * target_candidate_count
+                error_value = f"Error: {last_error}" if preserve_error_message and last_error else "Error"
+                result_list = [error_value] * target_candidate_count
 
     if len(result_list) < target_candidate_count:
-        result_list.extend(["Error"] * (target_candidate_count - len(result_list)))
+        error_value = f"Error: {last_error}" if preserve_error_message and last_error else "Error"
+        result_list.extend([error_value] * (target_candidate_count - len(result_list)))
     return result_list
+
+
+async def call_laozhang_text_with_retry_async(
+    model_name, contents, config, max_attempts=5, retry_delay=5, error_context=""
+):
+    """通过老张API 文本接口（OpenAI 兼容，/v1/chat/completions）进行文本生成。"""
+    if laozhang_evolink_provider is None:
+        raise RuntimeError("老张API 文本 Provider 未初始化，请检查 LAOZHANG_API_KEY 配置。")
+    return await call_evolink_text_with_retry_async(
+        model_name=model_name,
+        contents=contents,
+        config=config,
+        max_attempts=max_attempts,
+        retry_delay=retry_delay,
+        error_context=error_context,
+        _provider=laozhang_evolink_provider,
+    )
+
+
+async def call_laozhang_image_with_retry_async(
+    model_name,
+    contents,
+    config,
+    max_attempts=5,
+    retry_delay=30,
+    error_context="",
+    preserve_error_message: bool = False,
+):
+    """通过老张API 图像接口（Gemini /v1beta 路径）生成图像（Nano Banana 系列）。"""
+    if laozhang_client is None:
+        raise RuntimeError("老张API 图像 Client 未初始化，请检查 LAOZHANG_API_KEY 配置。")
+    return await call_gemini_with_retry_async(
+        model_name=model_name,
+        contents=contents,
+        config=config,
+        max_attempts=max_attempts,
+        retry_delay=retry_delay,
+        error_context=error_context,
+        _client=laozhang_client,
+        preserve_error_message=preserve_error_message,
+    )
 
 
 # ==================== 原始 Claude/OpenAI 调用函数（保留兼容性） ====================

@@ -18,9 +18,9 @@ Retriever Agent - 检索相关参考示例。
 
 import json
 import random
+import re
+from collections import Counter
 from typing import Dict, Any
-import base64, io, asyncio
-from PIL import Image
 
 from utils import generation_utils
 from .base_agent import BaseAgent
@@ -28,6 +28,40 @@ from .base_agent import BaseAgent
 
 class RetrieverAgent(BaseAgent):
     """Retriever Agent to retrieve relevant reference examples"""
+
+    _GENERIC_STOPWORDS = {
+        "a", "an", "and", "are", "as", "at", "be", "been", "being", "by", "for",
+        "from", "in", "into", "is", "it", "its", "of", "on", "or", "our", "that",
+        "the", "their", "this", "those", "to", "via", "we", "with", "which",
+        "while", "using", "used", "use", "can", "may", "also", "than", "then",
+        "such", "these", "there", "over", "under", "between", "within", "each",
+        "both", "all", "more", "most", "other", "into", "during", "after", "before",
+        "paper", "method", "methods", "methodology", "section", "sections",
+        "figure", "figures", "table", "tables", "appendix", "result", "results",
+        "experiment", "experiments", "task", "tasks", "approach", "system", "model",
+        "math", "equation", "equations", "description", "descriptions", "image", "images",
+    }
+    _STRUCTURE_TERMS = {
+        "agent", "agents", "framework", "pipeline", "architecture", "module", "modules",
+        "encoder", "decoder", "backbone", "head", "heads", "branch", "branches",
+        "block", "blocks", "layer", "layers", "stage", "stages", "retrieval",
+        "retriever", "planner", "stylist", "visualizer", "critic", "fusion",
+        "alignment", "attention", "cross-attention", "self-attention", "router",
+        "adapter", "memory", "loss", "objective", "prompt", "token", "refinement",
+        "inference", "training", "generator", "predictor", "classifier",
+    }
+    _STRUCTURE_PATTERNS = [
+        re.compile(
+            r"\b[A-Z][A-Za-z0-9\-]*(?:\s+[A-Z][A-Za-z0-9\-]*){0,3}\s+"
+            r"(?:Agent|Module|Encoder|Decoder|Backbone|Head|Block|Layer|Framework|Pipeline|Loop|Branch|Stage|Router)\b"
+        ),
+        re.compile(
+            r"\b(?:cross-attention|self-attention|encoder-decoder|feature fusion|iterative refinement|"
+            r"generative retrieval|reference-driven|multi-stage|two-stage|three-stage|coarse-to-fine|"
+            r"mixture of experts|retrieval-augmented generation|visualizer-critic loop|prompt tuning)\b",
+            re.IGNORECASE,
+        ),
+    ]
 
     def __init__(self, **kwargs):
         super().__init__(**kwargs)
@@ -123,17 +157,210 @@ class RetrieverAgent(BaseAgent):
         sample_size = min(10, len(id_list))
         return random.sample(id_list, sample_size) if sample_size > 0 else []
 
+    def _clean_methodology_text(self, text: str, keep_newlines: bool = False) -> str:
+        text = text.replace("\r", "\n")
+        text = re.sub(r"```.*?```", " ", text, flags=re.S)
+        text = re.sub(r"\$\$.*?\$\$", " [equation] ", text, flags=re.S)
+        text = re.sub(r"\$[^$\n]+\$", " [math] ", text)
+        text = re.sub(r"\\ref\{[^}]+\}", " ", text)
+        text = re.sub(r"\\[A-Za-z]+(?:\[[^\]]*\])?(?:\{[^{}]*\})?", " ", text)
+        text = re.sub(r"`([^`]+)`", r"\1", text)
+        text = re.sub(r"!\[[^\]]*\]\([^)]+\)", " ", text)
+        text = re.sub(r"\[[^\]]+\]\([^)]+\)", " ", text)
+        if keep_newlines:
+            text = re.sub(r"[ \t]+", " ", text)
+            text = re.sub(r"\n{2,}", "\n", text)
+        else:
+            text = re.sub(r"\s+", " ", text)
+        return text.strip()
+
+    def _clean_line(self, line: str) -> str:
+        line = re.sub(r"^#{1,6}\s*", "", line.strip())
+        line = re.sub(r"^[\-\*\d\.\)\(]+\s*", "", line)
+        line = re.sub(r"`([^`]+)`", r"\1", line)
+        line = re.sub(r"\\ref\{[^}]+\}", "", line)
+        line = re.sub(r"\s+", " ", line)
+        return line.strip(" -:;,.")
+
+    def _extract_heading_lines(self, text: str, limit: int = 5) -> list[str]:
+        headings: list[str] = []
+        for raw_line in text.splitlines():
+            line = raw_line.strip()
+            if not line.startswith("#"):
+                continue
+            cleaned = self._clean_line(line)
+            if cleaned and cleaned not in headings:
+                headings.append(cleaned)
+            if len(headings) >= limit:
+                break
+        return headings
+
+    def _extract_structure_phrases(self, text: str, limit: int = 8) -> list[str]:
+        phrases: list[str] = []
+        seen = set()
+        for chunk in re.split(r"(?<=[.!?;])\s+|\n+", text):
+            chunk = chunk.strip()
+            if not chunk:
+                continue
+            for pattern in self._STRUCTURE_PATTERNS:
+                for match in pattern.finditer(chunk):
+                    phrase = re.sub(r"\s+", " ", match.group(0)).strip(" -:;,.")
+                    lowered = phrase.lower()
+                    if len(phrase) < 4 or lowered in seen:
+                        continue
+                    seen.add(lowered)
+                    phrases.append(phrase)
+                    if len(phrases) >= limit:
+                        return phrases
+        return phrases
+
+    def _extract_keywords(self, text: str, limit: int = 12) -> list[str]:
+        display_map: dict[str, str] = {}
+        scores: Counter[str] = Counter()
+        for token in re.findall(r"\b[A-Za-z][A-Za-z0-9\-\+/]{2,}\b", text):
+            lower = token.lower()
+            if lower in self._GENERIC_STOPWORDS:
+                continue
+            if lower.startswith(("fig", "sec", "app")):
+                continue
+
+            bonus = 1
+            if any(ch.isupper() for ch in token[1:]):
+                bonus += 2
+            if "-" in token or "/" in token or "+" in token:
+                bonus += 2
+            if lower in self._STRUCTURE_TERMS:
+                bonus += 2
+            if token.isupper():
+                bonus += 1
+
+            display_map.setdefault(lower, token)
+            scores[lower] += bonus
+
+        ranked = sorted(scores.items(), key=lambda item: (-item[1], item[0]))
+        keywords: list[str] = []
+        for lower, _ in ranked:
+            token = display_map[lower]
+            if token.lower() not in {k.lower() for k in keywords}:
+                keywords.append(token)
+            if len(keywords) >= limit:
+                break
+        return keywords
+
+    def _extract_key_sentences(self, text: str, limit: int = 5) -> list[str]:
+        sentences: list[tuple[int, str]] = []
+        seen = set()
+        for idx, raw in enumerate(re.split(r"(?<=[.!?;])\s+|\n+", text)):
+            sentence = self._clean_line(raw)
+            if not sentence or sentence.lower() in seen:
+                continue
+            seen.add(sentence.lower())
+            sentences.append((idx, sentence))
+
+        scored: list[tuple[int, int, str]] = []
+        for idx, sentence in sentences:
+            word_count = len(sentence.split())
+            if word_count < 7:
+                continue
+
+            lower = sentence.lower()
+            score = 0
+            score += sum(2 for term in self._STRUCTURE_TERMS if term in lower)
+            score += min(len(re.findall(r"\b[A-Z]{2,}(?:-[A-Z0-9]+)*\b", sentence)), 3) * 2
+            score += min(len(re.findall(r"\b\d+(?:\.\d+)?\b", sentence)), 2)
+            score += sum(
+                2 for cue in [
+                    "consists of", "comprised of", "we first", "then", "finally",
+                    "iterative", "retriev", "generate", "refine", "align", "fuse",
+                    "optimiz", "predict", "stage", "pipeline", "framework",
+                ]
+                if cue in lower
+            )
+            if 12 <= word_count <= 40:
+                score += 2
+            if "appendix" in lower or "see " in lower and "section" in lower:
+                score -= 2
+            if "[equation]" in lower or "[math]" in lower:
+                score += 1
+
+            scored.append((score, -idx, sentence))
+
+        scored.sort(reverse=True)
+        selected: list[str] = []
+        selected_tokens: list[set[str]] = []
+        for score, _, sentence in scored:
+            if score <= 0:
+                continue
+            token_set = {
+                token.lower() for token in re.findall(r"\b[A-Za-z][A-Za-z0-9\-\+/]{2,}\b", sentence)
+                if token.lower() not in self._GENERIC_STOPWORDS
+            }
+            if token_set and any(
+                len(token_set & existing) / max(len(token_set), 1) > 0.6
+                for existing in selected_tokens
+            ):
+                continue
+            selected.append(sentence)
+            selected_tokens.append(token_set)
+            if len(selected) >= limit:
+                break
+        return selected
+
+    def _build_methodology_retrieval_brief(self, content: str) -> str:
+        cleaned = self._clean_methodology_text(content)
+        sentence_source = self._clean_methodology_text(content, keep_newlines=True)
+        headings = self._extract_heading_lines(content)
+        phrases = self._extract_structure_phrases(sentence_source)
+        keywords = self._extract_keywords(cleaned)
+        key_sentences = self._extract_key_sentences(sentence_source)
+
+        sections: list[str] = []
+        if headings:
+            sections.append("Method Sections: " + " | ".join(headings[:5]))
+        if phrases:
+            sections.append("Key Structures: " + "; ".join(phrases[:8]))
+        if keywords:
+            sections.append("Keywords: " + ", ".join(keywords[:12]))
+        if key_sentences:
+            sections.append("Key Sentences:\n- " + "\n- ".join(key_sentences[:5]))
+
+        if not sections:
+            fallback = cleaned[:900]
+            return f"Method Summary: {fallback}"
+
+        brief = "\n".join(sections)
+        if len(brief) > 2400:
+            brief = brief[:2400].rsplit(" ", 1)[0] + " ..."
+        return brief
+
     async def _retrieve_and_parse(self, data: Dict[str, Any], cfg: dict, lite: bool = True) -> list:
         """
         通过 LLM 智能检索最相关的参考示例。
 
         Args:
-            lite: True = 仅发送 caption（~3万 tokens），False = 发送完整 methodology（~80万 tokens）
+            lite: True = 发送 caption + methodology 提取摘要（~3-4万 tokens），False = 发送完整 methodology（~80万 tokens）
         """
         content = str(data["content"])
         visual_intent = data["visual_intent"]
+        target_context = content
+        if lite and cfg["task_name"] == "diagram":
+            target_context = self._build_methodology_retrieval_brief(content)
+            data["retrieval_target_summary"] = target_context
+            print(
+                "[DEBUG] [RetrieverAgent] target methodology compressed: "
+                f"{len(content):,} -> {len(target_context):,} chars"
+            )
 
-        user_prompt = f"**Target Input**\n- {cfg['target_labels'][0]}: {visual_intent}\n- {cfg['target_labels'][1]}: {content}\n\n**Candidate Pool**\n"
+        target_label = cfg["target_labels"][1]
+        if lite and cfg["task_name"] == "diagram":
+            target_label = "Methodology keywords, structures, and key sentences"
+
+        user_prompt = (
+            f"**Target Input**\n"
+            f"- {cfg['target_labels'][0]}: {visual_intent}\n"
+            f"- {target_label}: {target_context}\n\n"
+            f"**Candidate Pool**\n"
+        )
 
         with open(self.exp_config.work_dir / f"data/PaperBananaBench/{cfg['task_name']}/ref.json", "r", encoding="utf-8") as f:
             candidate_pool = json.load(f)
@@ -158,6 +385,18 @@ class RetrieverAgent(BaseAgent):
         # 根据 provider 路由 API 调用
         if self.exp_config.provider == "evolink":
             response_list = await generation_utils.call_evolink_text_with_retry_async(
+                model_name=self.model_name,
+                contents=content_list,
+                config={
+                    "system_prompt": self.system_prompt,
+                    "temperature": self.exp_config.temperature,
+                    "max_output_tokens": 50000,
+                },
+                max_attempts=3,
+                retry_delay=30,
+            )
+        elif self.exp_config.provider == "laozhang":
+            response_list = await generation_utils.call_laozhang_text_with_retry_async(
                 model_name=self.model_name,
                 contents=content_list,
                 config={
@@ -206,7 +445,7 @@ class RetrieverAgent(BaseAgent):
 
 DIAGRAM_RETRIEVER_AGENT_SYSTEM_PROMPT = """
 # Background & Goal
-We are building an **AI system to automatically generate method diagrams for academic papers**. Given a paper's methodology section and a figure caption, the system needs to create a high-quality illustrative diagram that visualizes the described method.
+We are building an **AI system to automatically generate method diagrams for academic papers**. Given a paper's methodology section (or a compressed extraction of its keywords, key structures, and key sentences) and a figure caption, the system needs to create a high-quality illustrative diagram that visualizes the described method.
 
 To help the AI learn how to generate appropriate diagrams, we use a **few-shot learning approach**: we provide it with reference examples of similar diagrams. The AI will learn from these examples to understand what kind of diagram to create for the target.
 
@@ -214,7 +453,7 @@ To help the AI learn how to generate appropriate diagrams, we use a **few-shot l
 **You are the Retrieval Agent.** Your job is to select the most relevant reference diagrams from a candidate pool that will serve as few-shot examples for the diagram generation model.
 
 You will receive:
-- **Target Input:** The methodology section and caption of the diagram we need to generate
+- **Target Input:** The methodology section or extracted methodology summary, plus the caption of the diagram we need to generate
 - **Candidate Pool:** ~200 existing diagrams (each with methodology and caption)
 
 You must select the **Top 10 candidates** that would be most helpful as examples for teaching the AI how to draw the target diagram.
@@ -242,7 +481,7 @@ Your goal is to find examples that match the Target in both **Domain** and **Dia
 
 ## Target Input
 -   **Caption:** [Caption of the target diagram]
--   **Methodology section:** [Methodology section of the target paper]
+-   **Methodology section or extracted summary:** [Methodology section of the target paper, or a compressed extraction containing keywords, structure phrases, and key sentences]
 
 ## Candidate Pool
 List of candidate diagrams, each structured as follows:

@@ -13,7 +13,7 @@
 # limitations under the License.
 
 """
-Processing pipeline of PaperVizAgent
+Processing pipeline for cheap-paper-banana
 """
 
 import asyncio

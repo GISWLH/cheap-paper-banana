@@ -1,0 +1,45 @@
+# cheap-paper-banana  ·  正式入口 Caddyfile
+#
+# 设计目标：
+#   FRP / 外网入口      -> Caddy（本文件）
+#   /stream/*          -> Streamlit（仅监听 127.0.0.1）
+#   其余路径            -> FastAPI（仅监听 127.0.0.1）
+#
+# 可通过环境变量覆盖：
+#   PB_SITE_ADDR        默认 :8000
+#   PB_FASTAPI_PORT     默认 8001
+#   PB_STREAMLIT_PORT   默认 8501
+#   PB_CADDY_ACCESS_LOG 默认 runtime/logs/caddy-access.log
+
+{$PB_SITE_ADDR::8000} {
+    log {
+        output file {$PB_CADDY_ACCESS_LOG:runtime/logs/caddy-access.log}
+        format console
+    }
+
+    # ── 压缩（对 Streamlit 大尺寸图片和 JSON 传输性能影响显著）──────────────────
+    encode gzip
+
+    # ── Streamlit 绘图界面 ─────────────────────────────────────────────────────
+    # forward_auth 先向 FastAPI 发鉴权子请求；
+    # 通过（200）才真正反代到 Streamlit，同时适用于 WebSocket 升级请求。
+    handle /stream/* {
+        forward_auth 127.0.0.1:{$PB_FASTAPI_PORT:8001} {
+            uri /auth/check
+        }
+        reverse_proxy 127.0.0.1:{$PB_STREAMLIT_PORT:8501} {
+            header_up Host {upstream_hostport}
+        }
+    }
+
+    # ── FastAPI 主服务 ─────────────────────────────────────────────────────────
+    handle {
+        reverse_proxy 127.0.0.1:{$PB_FASTAPI_PORT:8001}
+    }
+
+    # ── 未认证时重定向回首页 ────────────────────────────────────────────────────
+    handle_errors {
+        @unauth `{err.status_code} == 401`
+        redir @unauth / 302
+    }
+}
