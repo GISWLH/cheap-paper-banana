@@ -30,3 +30,9 @@ api_keys:
 laozhang:
   api_key: ""
   base_url: "https://api.laozhang.ai"
+
+# GetGoAPI —— Gemini 兼容代理，与老张API 格式相同
+# 获取 API Key：https://getgoapi.com
+getgoapi:
+  api_key: ""
+  base_url: "https://api.getgoapi.com"

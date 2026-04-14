@@ -172,6 +172,38 @@ class VanillaAgent(BaseAgent):
                     max_attempts=5,
                     retry_delay=30,
                 )
+        elif self.exp_config.provider == "getgoapi":
+            if cfg["use_image_generation"]:
+                from google.genai import types
+                response_list = await generation_utils.call_getgoapi_image_with_retry_async(
+                    model_name=self.model_name,
+                    contents=content_list,
+                    config=types.GenerateContentConfig(
+                        system_instruction=self.system_prompt,
+                        temperature=self.exp_config.temperature,
+                        candidate_count=1,
+                        max_output_tokens=50000,
+                        response_modalities=["IMAGE"],
+                        image_config=types.ImageConfig(
+                            aspect_ratio=data["additional_info"]["rounded_ratio"],
+                            image_size="1k",
+                        ),
+                    ),
+                    max_attempts=5,
+                    retry_delay=30,
+                )
+            else:
+                response_list = await generation_utils.call_getgoapi_text_with_retry_async(
+                    model_name=self.model_name,
+                    contents=content_list,
+                    config={
+                        "system_prompt": self.system_prompt,
+                        "temperature": self.exp_config.temperature,
+                        "max_output_tokens": 50000,
+                    },
+                    max_attempts=5,
+                    retry_delay=30,
+                )
         elif "gemini" in self.model_name:
             from google.genai import types
             gen_config_args = {

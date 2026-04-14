@@ -125,6 +125,18 @@ class CriticAgent(BaseAgent):
                 max_attempts=5,
                 retry_delay=5,
             )
+        elif self.exp_config.provider == "getgoapi":
+            response_list = await generation_utils.call_getgoapi_text_with_retry_async(
+                model_name=self.model_name,
+                contents=content_list,
+                config={
+                    "system_prompt": self.system_prompt,
+                    "temperature": self.exp_config.temperature,
+                    "max_output_tokens": 50000,
+                },
+                max_attempts=5,
+                retry_delay=5,
+            )
         else:
             from google.genai import types
             response_list = await generation_utils.call_gemini_with_retry_async(

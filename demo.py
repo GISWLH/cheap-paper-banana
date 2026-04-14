@@ -162,6 +162,8 @@ async def process_parallel_candidates(data_list, exp_mode="dev_planner_critic", 
             generation_utils.init_gemini_client(api_key)
         elif provider == "laozhang":
             generation_utils.init_laozhang_client(api_key)
+        elif provider == "getgoapi":
+            generation_utils.init_getgoapi_client(api_key)
     else:
         print(f"[DEBUG] ⚠️ 未提供 API Key，Provider 可能无法正常工作")
 
@@ -317,6 +319,49 @@ async def refine_image_with_nanoviz(image_bytes, edit_prompt, aspect_ratio="21:9
 
             return None, f"❌ 老张API 未返回图像数据（响应内容：{raw_content[:300]}）"
 
+        elif provider == "getgoapi":
+            # ====== GetGoAPI 路径：与老张API 相同格式 ======
+            if api_key:
+                generation_utils.init_getgoapi_client(api_key)
+
+            if generation_utils.getgoapi_evolink_provider is None:
+                return None, "❌ GetGoAPI Provider 未初始化，请在侧边栏填入 API Key。"
+
+            image_model = st.session_state.get("shared_image_model_name", "gemini-3.1-flash-image-preview")
+            image_b64 = base64.b64encode(image_bytes).decode("utf-8")
+            data_url = f"data:image/jpeg;base64,{image_b64}"
+
+            prov = generation_utils.getgoapi_evolink_provider
+            url = f"{prov.base_url}/v1/chat/completions"
+            payload = {
+                "model": image_model,
+                "stream": False,
+                "messages": [
+                    {
+                        "role": "user",
+                        "content": [
+                            {"type": "text", "text": edit_prompt},
+                            {"type": "image_url", "image_url": {"url": data_url}},
+                        ],
+                    }
+                ],
+            }
+
+            import re as _re
+            body = await prov._post_json(url, payload)
+            raw_content = (body.get("choices", [{}])[0].get("message", {}).get("content") or "")
+            print(f"[精修调试] GetGoAPI 返回内容前300字: {raw_content[:300]}")
+
+            match = _re.search(r'!\[.*?\]\(data:image/[^;]+;base64,([A-Za-z0-9+/=\n]+)\)', raw_content)
+            if match:
+                return base64.b64decode(match.group(1).replace("\n", "")), "✅ 图像精修成功！"
+
+            match2 = _re.search(r'data:image/[^;]+;base64,([A-Za-z0-9+/=\n]+)', raw_content)
+            if match2:
+                return base64.b64decode(match2.group(1).replace("\n", "")), "✅ 图像精修成功！"
+
+            return None, f"❌ GetGoAPI 未返回图像数据（响应内容：{raw_content[:300]}）"
+
         else:
             # ====== Evolink 路径：上传图片获取 URL → image_urls ======
             if api_key:
@@ -453,6 +498,73 @@ async def generate_banana_image_from_prompt(
                             return base64.b64decode(image_data), "✅ Banana 图像生成成功！"
 
             return None, "❌ 老张 API 未返回图像数据。"
+
+        if provider == "getgoapi":
+            if api_key:
+                generation_utils.init_getgoapi_client(api_key)
+
+            # Nano Banana 模型在 GetGoAPI 只支持 OpenAI 兼容路径（/v1/chat/completions）
+            # gemini-2.5-flash-image 支持 Google native 路径（/v1beta，可 2K/4K）
+            _nano_banana_models = {"gemini-3.1-flash-image-preview", "gemini-3-pro-image-preview"}
+
+            if model_name in _nano_banana_models:
+                # ====== OpenAI 兼容路径（Nano Banana，1K 1:1）======
+                if generation_utils.getgoapi_evolink_provider is None:
+                    return None, "❌ GetGoAPI Provider 未初始化，请先填写 API Key。"
+
+                prov = generation_utils.getgoapi_evolink_provider
+                url = f"{prov.base_url}/v1/chat/completions"
+                payload = {
+                    "model": model_name,
+                    "stream": False,
+                    "messages": [{"role": "user", "content": prompt}],
+                }
+
+                import re as _re
+                body = await prov._post_json(url, payload)
+                raw_content = (body.get("choices", [{}])[0].get("message", {}).get("content") or "")
+
+                # 提取 base64 图片
+                match = _re.search(r'data:image/[^;]+;base64,([A-Za-z0-9+/=\n]+)', raw_content)
+                if match:
+                    return base64.b64decode(match.group(1).replace("\n", "")), "✅ Banana 图像生成成功！"
+
+                return None, f"❌ GetGoAPI (OpenAI) 未返回图像数据。"
+            else:
+                # ====== Google native 路径（gemini-2.5-flash-image，支持 2K/4K）======
+                if generation_utils.getgoapi_client is None:
+                    return None, "❌ GetGoAPI Client 未初始化，请先填写 API Key。"
+
+                from google.genai import types
+
+                contents = [types.Part.from_text(text=prompt)]
+                config = types.GenerateContentConfig(
+                    temperature=1.0,
+                    max_output_tokens=8192,
+                    response_modalities=["IMAGE"],
+                    image_config=types.ImageConfig(
+                        aspect_ratio=aspect_ratio,
+                        image_size=image_size,
+                    ),
+                )
+
+                response = await asyncio.to_thread(
+                    generation_utils.getgoapi_client.models.generate_content,
+                    model=model_name,
+                    contents=contents,
+                    config=config,
+                )
+
+                if response.candidates and response.candidates[0].content.parts:
+                    for part in response.candidates[0].content.parts:
+                        if hasattr(part, "inline_data") and part.inline_data:
+                            image_data = part.inline_data.data
+                            if isinstance(image_data, bytes):
+                                return image_data, "✅ Banana 图像生成成功！"
+                            if isinstance(image_data, str):
+                                return base64.b64decode(image_data), "✅ Banana 图像生成成功！"
+
+                return None, "❌ GetGoAPI 未返回图像数据。"
 
         if api_key:
             generation_utils.init_evolink_provider(api_key)
@@ -1607,6 +1719,12 @@ def main():
             "model_name": "gemini-2.5-flash",
             "image_model_name": "gemini-3.1-flash-image-preview",
         },
+        "getgoapi": {
+            "api_key_label": "GetGoAPI Key",
+            "api_key_default": get_config_val("getgoapi", "api_key", "GETGOAPI_API_KEY", ""),
+            "model_name": "gemini-2.5-flash",
+            "image_model_name": "gemini-2.5-flash-image",
+        },
     }
 
     # 老张 API 图像模型选项
@@ -1619,6 +1737,18 @@ def main():
         "gemini-3.1-flash-image-preview": "Nano Banana2 · $0.045/张 · 1K/2K/4K（推荐）",
         "gemini-3-pro-image-preview":     "Nano Banana Pro · $0.05/张 · 1K/2K/4K",
         "gemini-2.5-flash-image":         "Nano Banana · $0.025/张 · 1K（固定）",
+    }
+
+    # GetGoAPI 图像模型选项
+    _GETGOAPI_IMG_MODELS = [
+        "gemini-2.5-flash-image",
+        "gemini-3.1-flash-image-preview",
+        "gemini-3-pro-image-preview",
+    ]
+    _GETGOAPI_IMG_LABELS = {
+        "gemini-2.5-flash-image":         "Gemini 2.5 Flash Image · 1K/2K/4K（推荐）",
+        "gemini-3.1-flash-image-preview": "Nano Banana2 · 1K",
+        "gemini-3-pro-image-preview":     "Nano Banana Pro · 1K",
     }
 
     if "ui_theme_mode" not in st.session_state:
@@ -1669,6 +1799,7 @@ def main():
         "evolink": "Evolink",
         "gemini": "Gemini",
         "laozhang": "老张 API",
+        "getgoapi": "GetGoAPI",
     }.get(provider, provider)
     safe_provider_label = clean_text(html.escape(provider_label))
     safe_model_name = clean_text(html.escape(_compact_name(model_name or "未设置", 30)))
@@ -1808,14 +1939,15 @@ def main():
         with ac1:
             st.selectbox(
                 "服务商",
-                ["evolink", "gemini", "laozhang"],
+                ["evolink", "gemini", "laozhang", "getgoapi"],
                 format_func=lambda x: {
                     "evolink": "🇨🇳 Evolink（推荐）",
                     "gemini": "🌐 Gemini（需翻墙）",
                     "laozhang": "🇨🇳 老张 API",
+                    "getgoapi": "🇨🇳 GetGoAPI",
                 }[x],
                 key="shared_provider",
-                help="Evolink / 老张 无需翻墙；Gemini 需科学上网",
+                help="Evolink / 老张 / GetGoAPI 无需翻墙；Gemini 需科学上网",
             )
         with ac2:
             st.text_input(
@@ -1839,6 +1971,17 @@ def main():
                     key="shared_image_model_name",
                     help="Nano Banana Pro（最强）/ Nano Banana2（推荐）/ Nano Banana（经济）",
                 )
+            elif _cur_prov == "getgoapi":
+                _cur_img = st.session_state.get("shared_image_model_name", "")
+                if _cur_img not in _GETGOAPI_IMG_MODELS:
+                    st.session_state["shared_image_model_name"] = _GETGOAPI_IMG_MODELS[0]
+                st.selectbox(
+                    "图像模型",
+                    _GETGOAPI_IMG_MODELS,
+                    format_func=lambda x: _GETGOAPI_IMG_LABELS.get(x, x),
+                    key="shared_image_model_name",
+                    help="Gemini 2.5 Flash Image（推荐）/ Nano Banana2 / Nano Banana Pro",
+                )
             else:
                 st.text_input("图像模型", key="shared_image_model_name", help="图像生成所用模型")
 
@@ -1852,6 +1995,7 @@ def main():
         "evolink": "Evolink",
         "gemini": "Gemini",
         "laozhang": "老张 API",
+        "getgoapi": "GetGoAPI",
     }.get(provider, provider)
     safe_provider_label = clean_text(html.escape(provider_label))
     safe_model_name = clean_text(html.escape(_compact_name(model_name or "未设置", 30)))

@@ -163,6 +163,51 @@ def init_laozhang_client(api_key: str, base_url: str = ""):
         print(f"警告：老张API 文本 Provider 初始化失败: {e}")
 
 
+# ==================== GetGoAPI 初始化 ====================
+# 与老张API 完全相同的格式：文本用 EvolinkProvider，图像用 genai.Client
+
+getgoapi_client = None              # genai.Client，用于图像生成
+getgoapi_evolink_provider = None    # EvolinkProvider，用于文本生成
+getgoapi_base_url = get_config_val("getgoapi", "base_url", "GETGOAPI_BASE_URL", "https://api.getgoapi.com")
+getgoapi_api_key = get_config_val("getgoapi", "api_key", "GETGOAPI_API_KEY", "")
+
+if getgoapi_api_key:
+    try:
+        from google import genai
+        getgoapi_client = genai.Client(api_key=getgoapi_api_key, http_options={"base_url": getgoapi_base_url})
+        print(f"已初始化 GetGoAPI 图像 Client (base_url={getgoapi_base_url})")
+    except ImportError:
+        print("警告：未安装 google-genai，GetGoAPI 图像 Client 不可用。")
+    try:
+        from providers.evolink import EvolinkProvider
+        getgoapi_evolink_provider = EvolinkProvider(api_key=getgoapi_api_key, base_url=getgoapi_base_url)
+        print(f"已初始化 GetGoAPI 文本 Provider (base_url={getgoapi_base_url})")
+    except Exception as e:
+        print(f"警告：GetGoAPI 文本 Provider 初始化失败: {e}")
+else:
+    print("提示：未配置 GETGOAPI_API_KEY，GetGoAPI 不可用。")
+
+
+def init_getgoapi_client(api_key: str, base_url: str = ""):
+    """用指定的 API Key 初始化或更新 GetGoAPI Client（供界面动态传入）。"""
+    global getgoapi_client, getgoapi_evolink_provider
+    if not api_key:
+        return
+    url = base_url or getgoapi_base_url
+    try:
+        from google import genai
+        getgoapi_client = genai.Client(api_key=api_key, http_options={"base_url": url})
+        print(f"已通过界面初始化 GetGoAPI 图像 Client (base_url={url})")
+    except ImportError:
+        print("警告：未安装 google-genai，GetGoAPI 图像 Client 不可用。")
+    try:
+        from providers.evolink import EvolinkProvider
+        getgoapi_evolink_provider = EvolinkProvider(api_key=api_key, base_url=url)
+        print(f"已通过界面初始化 GetGoAPI 文本 Provider (base_url={url})")
+    except Exception as e:
+        print(f"警告：GetGoAPI 文本 Provider 初始化失败: {e}")
+
+
 # ==================== Evolink 调用函数 ====================
 
 async def call_evolink_text_with_retry_async(
@@ -393,6 +438,47 @@ async def call_laozhang_image_with_retry_async(
         retry_delay=retry_delay,
         error_context=error_context,
         _client=laozhang_client,
+        preserve_error_message=preserve_error_message,
+    )
+
+
+async def call_getgoapi_text_with_retry_async(
+    model_name, contents, config, max_attempts=5, retry_delay=5, error_context=""
+):
+    """通过 GetGoAPI 文本接口（OpenAI 兼容，/v1/chat/completions）进行文本生成。"""
+    if getgoapi_evolink_provider is None:
+        raise RuntimeError("GetGoAPI 文本 Provider 未初始化，请检查 GETGOAPI_API_KEY 配置。")
+    return await call_evolink_text_with_retry_async(
+        model_name=model_name,
+        contents=contents,
+        config=config,
+        max_attempts=max_attempts,
+        retry_delay=retry_delay,
+        error_context=error_context,
+        _provider=getgoapi_evolink_provider,
+    )
+
+
+async def call_getgoapi_image_with_retry_async(
+    model_name,
+    contents,
+    config,
+    max_attempts=5,
+    retry_delay=30,
+    error_context="",
+    preserve_error_message: bool = False,
+):
+    """通过 GetGoAPI 图像接口（Gemini /v1beta 路径）生成图像。"""
+    if getgoapi_client is None:
+        raise RuntimeError("GetGoAPI 图像 Client 未初始化，请检查 GETGOAPI_API_KEY 配置。")
+    return await call_gemini_with_retry_async(
+        model_name=model_name,
+        contents=contents,
+        config=config,
+        max_attempts=max_attempts,
+        retry_delay=retry_delay,
+        error_context=error_context,
+        _client=getgoapi_client,
         preserve_error_message=preserve_error_message,
     )
 
