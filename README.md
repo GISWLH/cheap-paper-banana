@@ -1,3 +1,7 @@
+<!-- readme-visual-refresh:banner -->
+![cheap-paper-banana — hand-drawn project banner](assets/readme/banner.svg)
+<!-- /readme-visual-refresh:banner -->
+
 <div align="center">
   <h1>cheap-paper-banana</h1>
   <img src="assets/cheap-paper-banana-hero.png" alt="cheap-paper-banana hero" width="100%" />
@@ -381,3 +385,7 @@ python -c "import ast; ast.parse(open('demo.py', encoding='utf-8').read()); prin
 ## License
 
 Apache-2.0
+
+<!-- readme-visual-refresh:artwork-source -->
+[Editable banner artwork · Excalidraw](assets/readme/banner.excalidraw)
+<!-- /readme-visual-refresh:artwork-source -->
